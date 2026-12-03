@@ -1,0 +1,17 @@
+{% extends "movies/base.html" %}
+{% block title %}Ticket verification{% endblock %}
+{% block content %}
+  {% if valid %}
+    <h2 class="ok">Valid ticket</h2>
+  {% else %}
+    <h2 class="bad">Not a valid ticket</h2>
+  {% endif %}
+  {% if booking %}
+    <p>Booking ID: {{ booking.reference }} ({{ booking.get_status_display }})</p>
+    <p>{{ booking.show.movie.title }} &middot; {{ booking.show.screen }}</p>
+    <p>{{ booking.show.start_time|date:"D d M Y, h:i A" }}</p>
+    {% if valid %}<p>Seats: {% for seat in booking.seats.all %}{{ seat.label }} {% endfor %}</p>{% endif %}
+  {% else %}
+    <p>No booking matches this code.</p>
+  {% endif %}
+{% endblock %}

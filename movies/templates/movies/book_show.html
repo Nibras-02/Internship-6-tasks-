@@ -1,0 +1,28 @@
+{% extends "movies/base.html" %}
+{% block title %}Book {{ show.movie.title }}{% endblock %}
+{% block content %}
+  <p><a href="{% url 'movie_detail' show.movie.pk %}">&laquo; Back</a></p>
+  <h2>{{ show.movie.title }}</h2>
+  <p>{{ show.screen }} &middot; {{ show.start_time|date:"D d M, h:i A" }} &middot; &#8377;{{ show.price|floatformat:0 }} per seat</p>
+  <form class="auth booking" method="post">
+    {% csrf_token %}
+    {% if form.errors %}
+      <div class="errors">{% for errors in form.errors.values %}{% for error in errors %}<div>{{ error }}</div>{% endfor %}{% endfor %}</div>
+    {% endif %}
+    <p>Choose up to {{ max_seats }} seats. Greyed seats are already booked.</p>
+    <p class="screen-line">SCREEN</p>
+    {% for row in rows %}
+      <div class="seat-row">
+        {% for seat in row %}
+          <label class="seat{% if seat.taken %} taken{% endif %}">
+            <input type="checkbox" name="seats" value="{{ seat.label }}"{% if seat.taken %} disabled{% elif seat.checked %} checked{% endif %}>
+            {{ seat.label }}
+          </label>
+        {% endfor %}
+      </div>
+    {% endfor %}
+    <p>{{ form.email.label }}: {{ form.email }}</p>
+    <p><small>Test mode: no money is taken. Online payment comes later.</small></p>
+    <button type="submit">Confirm booking</button>
+  </form>
+{% endblock %}

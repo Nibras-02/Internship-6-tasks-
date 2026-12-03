@@ -1,0 +1,32 @@
+{% extends "movies/base.html" %}
+{% block title %}My bookings{% endblock %}
+{% block content %}
+  <h2>My bookings</h2>
+  <table>
+    <tr><th>Booking ID</th><th>Movie</th><th>Show</th><th>Seats</th><th>Status</th><th>Email</th><th>Ticket</th></tr>
+    {% for booking in page %}
+      <tr>
+        <td>{{ booking.reference }}</td>
+        <td>{{ booking.show.movie.title }}</td>
+        <td>{{ booking.show.start_time|date:"d M Y, h:i A" }}<br>{{ booking.show.screen }}</td>
+        <td>{% for seat in booking.seats.all %}{{ seat.label }}{% if not forloop.last %}, {% endif %}{% empty %}{{ booking.seat_count }} (not assigned){% endfor %}</td>
+        <td>{{ booking.get_status_display }}</td>
+        <td>{{ booking.get_email_status_display }}</td>
+        <td>
+          {% if booking.status == "confirmed" and booking.seats.all %}
+            <a href="{% url 'download_ticket' booking.reference %}">Download PDF</a>
+          {% else %}-{% endif %}
+        </td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="7">No bookings yet.</td></tr>
+    {% endfor %}
+  </table>
+  {% if page.paginator.num_pages > 1 %}
+    <nav class="pages">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">&laquo; Previous</a>{% endif %}
+      <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next &raquo;</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}

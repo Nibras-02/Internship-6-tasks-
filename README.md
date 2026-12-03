@@ -4,6 +4,26 @@
 Title search; filters for genre, language, city, theater, release date, rating, show date and timing;
 sorting by popularity, newest, rating and price; live match count; pagination; "Recommended for You".
 
+## Task 2: Tickets and email
+Seat booking (test mode, no real payment yet), PDF ticket with QR code, email through Celery with
+automatic retries, "My bookings" page with ticket download, and a ticket verification page.
+
+### Extra setup
+1. Install a Redis server (on Windows, Memurai Developer Edition) so it listens on port 6379.
+2. `copy .env.example .env` and, for real emails, fill in a Gmail address and app password.
+3. Terminal 1: `python manage.py runserver`
+4. Terminal 2: `celery -A config worker -l info --pool=solo`  (restart it after changing code or .env)
+
+If Redis was down during a booking: `python manage.py resend_tickets`
+
+### How it works
+- The booking is saved first; the email is queued only after the save (`transaction.on_commit`).
+- If the queue is unavailable the booking still succeeds and stays "Pending".
+- A failed email is retried 5 times, waiting 30, 60, 120, 240 and 480 seconds, then marked "Failed".
+- The database allows each seat of a show to be booked only once.
+- The PDF is built when needed, so no ticket files are stored.
+- The QR code opens a verification page. It uses SITE_URL, so a phone can only open it on a deployed site.
+
 ## Run on Windows (Command Prompt, inside this folder)
     py -m venv venv
     venv\Scripts\activate
@@ -28,7 +48,10 @@ Sample shows are in the next 30 days; `python manage.py seed_data --reset` recre
 | movies/services.py | Search, filter, sort and recommendation queries |
 | movies/views.py | Receives requests and returns pages |
 | movies/static/movies/filters.js | Updates results without a full reload |
-| movies/tests.py | Automated tests |
+| movies/booking.py | Creating bookings, queueing email |
+| movies/tickets.py | PDF and QR code |
+| movies/tasks.py | Celery email task and retries |
+| movies/tests.py, movies/test_tickets.py | Automated tests |
 
 ## How it works
 - **Exists:** city, theater, date and timing must all match the same show, and no movie is listed twice.
@@ -39,8 +62,10 @@ Sample shows are in the next 30 days; `python manage.py seed_data --reset` recre
   Booked movies are left out. Users with no history see popular movies.
 
 ## Current limits
+- Payment is simulated (reference starts with TEST-) until Task 4.
+- Seats are not held while choosing; the 2-minute hold comes in Task 5.
+- Every screen has the same 40-seat layout.
 - Uses SQLite for now.
 - Title search uses `icontains`, which a normal index does not speed up.
-- No booking screen yet; bookings come from sample data or the admin.
 - Rating is entered by the admin until reviews are added (Task 3).
 - Recommendations rank at most 200 candidate movies.

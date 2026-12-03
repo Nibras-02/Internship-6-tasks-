@@ -137,7 +137,7 @@ class DiscoveryTests(TestCase):
     def test_signup(self):
         response = self.client.post(
             reverse("signup"),
-            {"username": "newperson", "password1": "x9!long-pass-77", "password2": "x9!long-pass-77"},
+            {"username": "newperson", "email": "new@example.com", "password1": "x9!long-pass-77", "password2": "x9!long-pass-77"},
         )
         self.assertRedirects(response, reverse("movie_list"))
 

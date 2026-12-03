@@ -1,11 +1,16 @@
+from django.contrib import messages
 from django.contrib.auth import login
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 
-from .forms import MovieFilterForm
-from .models import Movie, MovieView
+from .booking import MAX_SEATS, SEAT_ROWS, BookingError, create_booking
+from .forms import BookingForm, MovieFilterForm, SignupForm
+from .models import Booking, Movie, MovieView, Show
 from .services import matching_shows, recommend_movies, search_movies
+from .tickets import build_ticket_pdf
 
 MOVIES_PER_PAGE = 8
 
@@ -44,8 +49,78 @@ def movie_detail(request, pk):
 
 
 def signup(request):
-    form = UserCreationForm(request.POST or None)
+    form = SignupForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         login(request, form.save())
         return redirect("movie_list")
     return render(request, "registration/signup.html", {"form": form})
+
+
+@login_required
+def book_show(request, show_id):
+    show = get_object_or_404(
+        Show.objects.select_related("movie", "screen__theater__city"), pk=show_id, start_time__gt=timezone.now()
+    )
+    form = BookingForm(request.POST or None, initial={"email": request.user.email})
+    selected = request.POST.getlist("seats")
+    if request.method == "POST" and form.is_valid():
+        try:
+            booking = create_booking(request.user, show, form.cleaned_data["seats"], form.cleaned_data["email"])
+        except BookingError as error:
+            form.add_error(None, str(error))
+        else:
+            messages.success(
+                request,
+                f"Booking {booking.reference} confirmed. Your ticket will be emailed to {booking.email}. "
+                "You can also download it below.",
+            )
+            return redirect("booking_history")
+
+    taken = set(show.booked_seats.values_list("label", flat=True))
+    rows = [
+        [{"label": label, "taken": label in taken, "checked": label in selected} for label in row]
+        for row in SEAT_ROWS
+    ]
+    return render(request, "movies/book_show.html", {"show": show, "form": form, "rows": rows, "max_seats": MAX_SEATS})
+
+
+@login_required
+def booking_history(request):
+    bookings = (
+        Booking.objects.filter(user=request.user)
+        .select_related("show__movie", "show__screen__theater__city")
+        .prefetch_related("seats")
+        .order_by("-created_at", "-pk")
+    )
+    page = Paginator(bookings, 10).get_page(request.GET.get("page"))
+    return render(request, "movies/booking_history.html", {"page": page})
+
+
+@login_required
+def download_ticket(request, reference):
+    # Filtering by user means nobody can download another person's ticket.
+    booking = get_object_or_404(
+        Booking.objects.select_related("user", "show__movie__language", "show__screen__theater__city")
+        .filter(seats__isnull=False)
+        .distinct(),
+        reference=reference,
+        user=request.user,
+        status=Booking.Status.CONFIRMED,
+    )
+    response = HttpResponse(build_ticket_pdf(booking), content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="ticket-{booking.reference}.pdf"'
+    return response
+
+
+def verify_ticket(request, token):
+    """Opened by scanning the QR code. Shows no personal details."""
+    booking = (
+        Booking.objects.filter(verification_token=token)
+        .select_related("show__movie", "show__screen__theater__city")
+        .prefetch_related("seats")
+        .first()
+    )
+    valid = bool(booking) and booking.status == Booking.Status.CONFIRMED
+    return render(
+        request, "movies/verify.html", {"booking": booking, "valid": valid}, status=200 if booking else 404
+    )

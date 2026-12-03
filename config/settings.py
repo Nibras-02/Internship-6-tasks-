@@ -9,7 +9,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Read KEY=value lines from a local ".env" file (never uploaded to GitHub).
 env_file = BASE_DIR / ".env"
 if env_file.exists():
-    for line in env_file.read_text(encoding="utf-8").splitlines():
+    for line in env_file.read_text(encoding="utf-8-sig").splitlines():
         line = line.strip()
         if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
@@ -25,7 +25,7 @@ if not SECRET_KEY:
         raise RuntimeError("Set SECRET_KEY before running with DEBUG=False")
     SECRET_KEY = get_random_secret_key()
 
-ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+ALLOWED_HOSTS = ["127.0.0.1", "localhost"] + os.environ.get("EXTRA_HOSTS", "").split()
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -90,3 +90,27 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 LOGIN_REDIRECT_URL = "movie_list"
 LOGOUT_REDIRECT_URL = "movie_list"
+
+# ---- Task 2: tickets, email and background tasks ----
+SITE_URL = os.environ.get("SITE_URL", "http://127.0.0.1:8000")  # used inside the QR code
+
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True") == "True"
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "").replace(" ", "")
+EMAIL_TIMEOUT = 15
+DEFAULT_FROM_EMAIL = EMAIL_HOST_USER or "tickets@localhost"
+# Without email details in .env, emails are only printed in the worker terminal.
+if EMAIL_HOST_USER or "EMAIL_HOST" in os.environ:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://127.0.0.1:6379/0")
+CELERY_TASK_IGNORE_RESULT = True
+# If Redis is down, give up quickly so the booking page is not held up.
+CELERY_BROKER_TRANSPORT_OPTIONS = {"socket_connect_timeout": 2, "max_retries": 0}
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+# Seconds before the first email retry; the wait doubles each time.
+EMAIL_RETRY_BASE_SECONDS = int(os.environ.get("EMAIL_RETRY_BASE_SECONDS", "30"))

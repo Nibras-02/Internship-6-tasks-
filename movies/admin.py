@@ -1,6 +1,7 @@
 from django.contrib import admin
 
-from .models import Booking, City, Genre, Language, Movie, MovieView, Screen, Show, Theater
+from .booking import queue_ticket_email
+from .models import BookedSeat, Booking, City, Genre, Language, Movie, MovieView, Screen, Show, Theater
 
 admin.site.register([Genre, Language, City, Screen])
 
@@ -28,12 +29,34 @@ class ShowAdmin(admin.ModelAdmin):
     autocomplete_fields = ["movie"]
 
 
+class BookedSeatInline(admin.TabularInline):
+    model = BookedSeat
+    extra = 0
+    can_delete = False
+    readonly_fields = ["show", "label"]
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
-    list_display = ["pk", "user", "show", "seat_count", "status", "created_at"]
-    list_filter = ["status"]
+    list_display = ["reference", "user", "show", "seat_count", "status", "email_status", "created_at"]
+    list_filter = ["status", "email_status"]
+    search_fields = ["reference", "payment_reference", "user__username"]
     list_select_related = ["user", "show__movie", "show__screen__theater__city"]
     raw_id_fields = ["show"]
+    readonly_fields = ["reference", "email_attempts", "email_sent_at", "email_error"]
+    inlines = [BookedSeatInline]
+    actions = ["resend_ticket"]
+
+    @admin.action(description="Resend ticket email")
+    def resend_ticket(self, request, queryset):
+        ready = queryset.filter(status=Booking.Status.CONFIRMED, seats__isnull=False).exclude(email="").distinct()
+        ids = list(ready.values_list("pk", flat=True))
+        Booking.objects.filter(pk__in=ids).update(email_status=Booking.EmailStatus.PENDING)
+        queued = sum(queue_ticket_email(pk) for pk in ids)
+        self.message_user(request, f"Queued {queued} of {len(ids)} ticket email(s).")
 
 
 @admin.register(MovieView)

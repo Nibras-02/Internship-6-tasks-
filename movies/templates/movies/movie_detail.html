@@ -8,16 +8,17 @@
   <p>{{ movie.description }}</p>
   <h3>Upcoming shows</h3>
   <table>
-    <tr><th>Date and time</th><th>Theater</th><th>Screen</th><th>Price</th></tr>
+    <tr><th>Date and time</th><th>Theater</th><th>Screen</th><th>Price</th><th></th></tr>
     {% for show in shows %}
       <tr>
         <td>{{ show.start_time|date:"D d M, h:i A" }}</td>
         <td>{{ show.screen.theater }}</td>
         <td>{{ show.screen.name }}</td>
         <td>&#8377;{{ show.price|floatformat:0 }}</td>
+        <td><a href="{% url 'book_show' show.pk %}">Book</a></td>
       </tr>
     {% empty %}
-      <tr><td colspan="4">No upcoming shows.</td></tr>
+      <tr><td colspan="5">No upcoming shows.</td></tr>
     {% endfor %}
   </table>
 {% endblock %}

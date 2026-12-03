@@ -1,6 +1,8 @@
 """The search / filter / sort form. It also validates everything typed in the URL."""
 from django import forms
+from django.contrib.auth.forms import UserCreationForm
 
+from .booking import MAX_SEATS, SEAT_CHOICES
 from .models import City, Genre, Language, Theater
 
 TIMING_CHOICES = [
@@ -38,3 +40,23 @@ class MovieFilterForm(forms.Form):
     show_date = forms.DateField(label="Show date", required=False, widget=DateInput)
     timing = forms.ChoiceField(label="Show timing", choices=TIMING_CHOICES, required=False)
     sort = forms.ChoiceField(label="Sort by", choices=SORT_CHOICES, required=False)
+
+
+class SignupForm(UserCreationForm):
+    email = forms.EmailField(required=True)
+
+    class Meta(UserCreationForm.Meta):
+        fields = ["username", "email"]
+
+
+class BookingForm(forms.Form):
+    seats = forms.MultipleChoiceField(
+        choices=SEAT_CHOICES, error_messages={"required": "Choose at least one seat."}
+    )
+    email = forms.EmailField(label="Send ticket to")
+
+    def clean_seats(self):
+        seats = self.cleaned_data["seats"]
+        if len(seats) > MAX_SEATS:
+            raise forms.ValidationError(f"You can book at most {MAX_SEATS} seats at once.")
+        return seats

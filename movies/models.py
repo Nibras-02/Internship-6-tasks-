@@ -1,4 +1,6 @@
 """Database tables for movie discovery."""
+import secrets
+
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -97,17 +99,35 @@ class Show(models.Model):
 
 
 class Booking(models.Model):
-    """A simple booking record. Seats and payments are added in later tasks."""
+    """One booking. Real payment is added in Task 4."""
 
     class Status(models.TextChoices):
         CONFIRMED = "confirmed", "Confirmed"
         CANCELLED = "cancelled", "Cancelled"
+
+    class EmailStatus(models.TextChoices):
+        NOT_REQUIRED = "not_required", "Not required"
+        PENDING = "pending", "Pending"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="bookings")
     show = models.ForeignKey(Show, on_delete=models.CASCADE, related_name="bookings")
     seat_count = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1)])
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.CONFIRMED)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    # Ticket details. null=True lets older rows exist before they are filled in.
+    reference = models.CharField("booking ID", max_length=20, unique=True, null=True, editable=False)
+    verification_token = models.CharField(max_length=64, unique=True, null=True, editable=False)
+    payment_reference = models.CharField(max_length=100, blank=True)
+
+    # Email delivery tracking.
+    email = models.EmailField(blank=True)
+    email_status = models.CharField(max_length=20, choices=EmailStatus.choices, default=EmailStatus.NOT_REQUIRED)
+    email_attempts = models.PositiveSmallIntegerField(default=0)
+    email_sent_at = models.DateTimeField(null=True, blank=True)
+    email_error = models.CharField(max_length=300, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -117,7 +137,30 @@ class Booking(models.Model):
         ]
 
     def __str__(self):
-        return f"Booking {self.pk} by {self.user}"
+        return f"Booking {self.reference} by {self.user}"
+
+    def save(self, *args, **kwargs):
+        if not self.reference:
+            self.reference = "BK" + secrets.token_hex(5).upper()
+        if not self.verification_token:
+            self.verification_token = secrets.token_urlsafe(24)
+        super().save(*args, **kwargs)
+        if self.status == self.Status.CANCELLED:
+            self.seats.all().delete()  # free the seats for other people
+
+
+class BookedSeat(models.Model):
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="seats")
+    show = models.ForeignKey(Show, on_delete=models.CASCADE, related_name="booked_seats")
+    label = models.CharField(max_length=5)
+
+    class Meta:
+        ordering = ["label"]
+        # The database itself refuses to sell one seat of a show twice.
+        constraints = [models.UniqueConstraint(fields=["show", "label"], name="one_booking_per_seat")]
+
+    def __str__(self):
+        return self.label
 
 
 class MovieView(models.Model):

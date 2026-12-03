@@ -20,3 +20,11 @@ table { width: 100%; border-collapse: collapse; background: #fff; }
 th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e2e4e9; }
 .auth { background: #fff; padding: 16px; border-radius: 8px; max-width: 420px; }
 #results.loading { opacity: .5; }
+.notice { background: #e6f4ea; padding: 10px 12px; border-radius: 6px; }
+.auth.booking { max-width: 620px; }
+.seat-row { display: flex; gap: 6px; margin-bottom: 6px; overflow-x: auto; }
+.seat { flex-direction: row; align-items: center; border: 1px solid #cfd3da; border-radius: 6px; padding: 4px 6px; }
+.seat.taken { background: #d7dae0; color: #888; }
+.screen-line { text-align: center; border-bottom: 3px solid #1d2333; color: #555; }
+.ok { color: #1e7b34; }
+.bad { color: #b3261e; }
