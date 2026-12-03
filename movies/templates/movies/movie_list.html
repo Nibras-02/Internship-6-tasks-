@@ -1,0 +1,28 @@
+{% extends "movies/base.html" %}
+{% load static %}
+{% block content %}
+  {% if recommended %}
+    <section>
+      <h2>Recommended for You</h2>
+      <div class="grid">
+        {% for movie in recommended %}{% include "movies/partials/card.html" %}{% endfor %}
+      </div>
+    </section>
+  {% endif %}
+
+  <h2>Find a movie</h2>
+  <form id="filters" method="get" action="{% url 'movie_list' %}">
+    {% for field in form %}
+      <label>{{ field.label }}{{ field }}</label>
+    {% endfor %}
+    <div class="actions">
+      <button type="submit">Apply</button>
+      <a href="{% url 'movie_list' %}">Clear</a>
+    </div>
+  </form>
+
+  <section id="results" aria-live="polite">
+    {% include "movies/partials/results.html" %}
+  </section>
+  <script src="{% static 'movies/filters.js' %}"></script>
+{% endblock %}

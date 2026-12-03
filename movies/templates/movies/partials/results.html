@@ -1,0 +1,21 @@
+{% if form.errors %}
+  <div class="errors">
+    Some filters were invalid and were ignored:
+    {% for field in form %}{% for error in field.errors %}<div>{{ field.label }}: {{ error }}</div>{% endfor %}{% endfor %}
+  </div>
+{% endif %}
+<p class="count"><strong>{{ page.paginator.count }}</strong> movie{{ page.paginator.count|pluralize }} found</p>
+<div class="grid">
+  {% for movie in page %}
+    {% include "movies/partials/card.html" %}
+  {% empty %}
+    <p>No movies match these filters. Try removing one.</p>
+  {% endfor %}
+</div>
+{% if page.paginator.num_pages > 1 %}
+  <nav class="pages">
+    {% if page.has_previous %}<a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.previous_page_number }}">&laquo; Previous</a>{% endif %}
+    <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page.next_page_number }}">Next &raquo;</a>{% endif %}
+  </nav>
+{% endif %}

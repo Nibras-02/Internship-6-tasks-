@@ -1,0 +1,23 @@
+{% extends "movies/base.html" %}
+{% block title %}{{ movie.title }}{% endblock %}
+{% block content %}
+  <p><a href="{% url 'movie_list' %}">&laquo; All movies</a></p>
+  <h2>{{ movie.title }}</h2>
+  <p>{{ movie.language }} &middot; {% for genre in movie.genres.all %}{{ genre }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+  <p>Rating {{ movie.rating }}/10 &middot; Released {{ movie.release_date|date:"d M Y" }}</p>
+  <p>{{ movie.description }}</p>
+  <h3>Upcoming shows</h3>
+  <table>
+    <tr><th>Date and time</th><th>Theater</th><th>Screen</th><th>Price</th></tr>
+    {% for show in shows %}
+      <tr>
+        <td>{{ show.start_time|date:"D d M, h:i A" }}</td>
+        <td>{{ show.screen.theater }}</td>
+        <td>{{ show.screen.name }}</td>
+        <td>&#8377;{{ show.price|floatformat:0 }}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="4">No upcoming shows.</td></tr>
+    {% endfor %}
+  </table>
+{% endblock %}
