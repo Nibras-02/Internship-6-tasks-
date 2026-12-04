@@ -2,11 +2,54 @@
 {% block title %}{{ movie.title }}{% endblock %}
 {% block content %}
   <p><a href="{% url 'movie_list' %}">&laquo; All movies</a></p>
-  <h2>{{ movie.title }}</h2>
-  {% if movie.poster_url %}<img class="detail-poster" src="{{ movie.poster_url }}" alt="Poster of {{ movie.title }}">{% endif %}
-  <p>{{ movie.language }} &middot; {% for genre in movie.genres.all %}{{ genre }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
-  <p>Rating {{ movie.rating }}/10 &middot; Released {{ movie.release_date|date:"d M Y" }}{% if movie.duration_minutes %} &middot; {{ movie.duration_minutes }} min{% endif %}</p>
-  <p>{{ movie.description }}</p>
+  <div class="detail">
+    {% if movie.poster_url %}<img class="detail-poster" src="{{ movie.poster_url }}" alt="Poster of {{ movie.title }}">{% endif %}
+    <div>
+      <h2>{{ movie.title }}</h2>
+      <p>{{ movie.language }} &middot; {% for genre in movie.genres.all %}{{ genre }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+      <p>
+        <span class="certificate">{{ movie.certificate|default:"Not certified yet" }}</span>
+        {% if movie.duration_minutes %} &middot; {{ movie.duration_minutes }} min{% endif %}
+        &middot; Released {{ movie.release_date|date:"d M Y" }}
+      </p>
+      <p><strong>{{ movie.display_rating }}/10</strong>
+        {% if movie.review_count %}from {{ movie.review_count }} verified review{{ movie.review_count|pluralize }}{% else %}(no reviews on this site yet){% endif %}
+      </p>
+      <p>{{ movie.description|linebreaksbr }}</p>
+    </div>
+  </div>
+
+  {% if movie.trailer_embed_url %}
+    <h3>Trailer</h3>
+    <div class="trailer">
+      <iframe src="{{ movie.trailer_embed_url }}" title="Trailer of {{ movie.title }}" loading="lazy"
+              sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+              referrerpolicy="strict-origin-when-cross-origin"
+              allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
+    </div>
+  {% endif %}
+
+  {% if posters %}
+    <h3>Posters</h3>
+    <div class="strip">
+      {% for poster in posters %}
+        <a href="{{ poster.image_url }}" target="_blank" rel="noopener noreferrer"><img src="{{ poster.image_url }}" alt="Poster {{ forloop.counter }} of {{ movie.title }}" loading="lazy"></a>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if cast %}
+    <h3>Cast</h3>
+    <div class="strip">
+      {% for role in cast %}
+        <figure>
+          {% if role.member.photo_url %}<img src="{{ role.member.photo_url }}" alt="" loading="lazy">{% endif %}
+          <figcaption><strong>{{ role.member.name }}</strong>{% if role.character %}<br>{{ role.character }}{% endif %}</figcaption>
+        </figure>
+      {% endfor %}
+    </div>
+  {% endif %}
+
   <h3>Upcoming shows</h3>
   <table>
     <tr><th>Date and time</th><th>Theater</th><th>Screen</th><th>Price</th><th></th></tr>
@@ -22,4 +65,37 @@
       <tr><td colspan="5">No upcoming shows.</td></tr>
     {% endfor %}
   </table>
+
+  <h3 id="reviews">Reviews</h3>
+  {% if can_review %}
+    <p><a href="{% url 'edit_review' movie.pk %}">{% if own_review %}Edit your review{% else %}Write a review{% endif %}</a></p>
+  {% else %}
+    <p class="hint">Only people who booked this movie and whose show has finished can write a review.</p>
+  {% endif %}
+  {% if own_review.is_hidden %}<p class="errors">Your review was hidden by an admin.</p>{% endif %}
+  {% for review in reviews %}
+    <article class="review">
+      <p><strong>{{ review.score }}/10</strong> &middot; {{ review.user.username }}
+        {% if review.verified %}<span class="badge">&#10003; Verified viewer</span>{% endif %}
+        &middot; {{ review.created_at|date:"d M Y" }}</p>
+      <p>{{ review.text|linebreaksbr }}</p>
+      {% if user.is_authenticated and review.user != user %}<a href="{% url 'report_review' review.pk %}">Report</a>{% endif %}
+    </article>
+  {% empty %}
+    <p>No reviews yet.</p>
+  {% endfor %}
+  {% if reviews.paginator.num_pages > 1 %}
+    <nav class="pages">
+      {% if reviews.has_previous %}<a href="?reviews={{ reviews.previous_page_number }}#reviews">&laquo; Newer</a>{% endif %}
+      <span>Page {{ reviews.number }} of {{ reviews.paginator.num_pages }}</span>
+      {% if reviews.has_next %}<a href="?reviews={{ reviews.next_page_number }}#reviews">Older &raquo;</a>{% endif %}
+    </nav>
+  {% endif %}
+
+  {% if similar %}
+    <h3>Similar movies</h3>
+    <div class="grid">
+      {% for movie in similar %}{% include "movies/partials/card.html" %}{% endfor %}
+    </div>
+  {% endif %}
 {% endblock %}

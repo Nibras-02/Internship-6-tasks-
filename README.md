@@ -24,6 +24,32 @@ If Redis was down during a booking: `python manage.py resend_tickets`
 - The PDF is built when needed, so no ticket files are stored.
 - The QR code opens a verification page. It uses SITE_URL, so a phone can only open it on a deployed site.
 
+## Task 3: Movie management, reviews and recommendations
+- Admin (`/admin`): movies, genres, languages, cast members, theaters, screens and show schedules.
+- Movie page: YouTube trailer, several posters, cast, age certificate, duration and description.
+- Reviews (1-10): only after a confirmed booking whose show has finished; editable; average rating
+  updates automatically; "Verified viewer" badge; other users can report a review.
+- Moderation: Admin > Review reports > "Hide the reported review".
+- Similar movies (genre and language), "Trending now" and "Recently released".
+
+### Setup after pulling this version
+    python manage.py migrate
+    python manage.py import_movies      (adds trailers, cast, certificates and posters)
+
+### Testing reviews without waiting for a show to finish
+    python manage.py demo_watched YOUR_USERNAME "Movie title"
+This creates clearly marked test data (payment reference `DEMO-WATCHED`).
+
+### Security and design notes
+- Only the 11-character YouTube video id is stored. Other websites and pasted embed code are rejected.
+- The trailer uses youtube-nocookie.com inside a sandboxed iframe.
+- Review permission is checked on the server, not only by hiding the link.
+- The database allows one review per user per movie, and one report per user per review.
+- Rating filter and sort use the review average, or the TMDB rating when there are no reviews.
+- Trending: last 7 days, booked seat 3 points, review 2, page view 1; TMDB popularity breaks ties.
+- Posters are stored as https links, not uploaded files.
+- Not every film on TMDB has a trailer or an Indian certificate; an admin can add them.
+
 ## Real movie data (TMDB)
 1. Create a free account at themoviedb.org and request a developer API key (non-commercial use).
 2. Put the "API Read Access Token" in `.env` as `TMDB_READ_TOKEN=`.
@@ -61,7 +87,9 @@ Sample shows are in the next 30 days; `python manage.py seed_data --reset` recre
 | movies/booking.py | Creating bookings, queueing email |
 | movies/tickets.py | PDF and QR code |
 | movies/tasks.py | Celery email task and retries |
-| movies/tests.py, movies/test_tickets.py | Automated tests |
+| movies/reviews.py | Who may review, average rating |
+| movies/youtube.py | Safe trailer links |
+| movies/test*.py | Automated tests |
 
 ## How it works
 - **Exists:** city, theater, date and timing must all match the same show, and no movie is listed twice.
@@ -77,5 +105,4 @@ Sample shows are in the next 30 days; `python manage.py seed_data --reset` recre
 - Every screen has the same 40-seat layout.
 - Uses SQLite for now.
 - Title search uses `icontains`, which a normal index does not speed up.
-- Rating is entered by the admin until reviews are added (Task 3).
 - Recommendations rank at most 200 candidate movies.

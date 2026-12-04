@@ -3,14 +3,23 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles import finders
 from django.core.paginator import Paginator
+from django.db.models import Exists, OuterRef
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from .booking import MAX_SEATS, SEAT_ROWS, BookingError, create_booking
-from .forms import BookingForm, MovieFilterForm, SignupForm
-from .models import Booking, Movie, MovieView, Show
-from .services import matching_shows, recommend_movies, search_movies
+from .forms import BookingForm, MovieFilterForm, ReportForm, ReviewForm, SignupForm
+from .models import Booking, Movie, MovieView, Review, ReviewReport, Show
+from .reviews import has_watched, watched_bookings
+from .services import (
+    matching_shows,
+    recently_released,
+    recommend_movies,
+    search_movies,
+    similar_movies,
+    trending_movies,
+)
 from .tickets import build_ticket_pdf
 
 MOVIES_PER_PAGE = 8
@@ -32,6 +41,8 @@ def movie_list(request):
         return render(request, "movies/partials/results.html", context)
 
     context["recommended"] = recommend_movies(request.user)
+    context["trending"] = trending_movies()
+    context["recent"] = recently_released()
     return render(request, "movies/movie_list.html", context)
 
 
@@ -46,7 +57,58 @@ def movie_detail(request, pk):
         .select_related("screen__theater__city")
         .order_by("start_time")[:30]
     )
-    return render(request, "movies/movie_detail.html", {"movie": movie, "shows": shows})
+    reviews = (
+        Review.objects.filter(movie=movie, is_hidden=False)
+        .select_related("user")
+        .annotate(verified=Exists(watched_bookings(movie).filter(user=OuterRef("user"))))
+    )
+    own_review = None
+    if request.user.is_authenticated:
+        own_review = Review.objects.filter(movie=movie, user=request.user).first()
+    context = {
+        "movie": movie,
+        "shows": shows,
+        "cast": movie.cast.select_related("member")[:12],
+        "posters": movie.posters.all()[:6],
+        "reviews": Paginator(reviews, 10).get_page(request.GET.get("reviews")),
+        "own_review": own_review,
+        "can_review": has_watched(request.user, movie),
+        "similar": similar_movies(movie),
+    }
+    return render(request, "movies/movie_detail.html", context)
+
+
+@login_required
+def edit_review(request, pk):
+    """Write a review, or change the one you already wrote."""
+    movie = get_object_or_404(Movie, pk=pk, is_active=True)
+    # Checked on the server, so typing the address by hand does not get around it.
+    if not has_watched(request.user, movie):
+        messages.error(request, "You can review a movie only after booking it and after the show has finished.")
+        return redirect("movie_detail", pk=movie.pk)
+    review = Review.objects.filter(movie=movie, user=request.user).first()
+    is_new = review is None
+    form = ReviewForm(request.POST or None, instance=review or Review(movie=movie, user=request.user))
+    if request.method == "POST" and form.is_valid():
+        # update_or_create: a double click cannot create two reviews.
+        Review.objects.update_or_create(movie=movie, user=request.user, defaults=form.cleaned_data)
+        messages.success(request, "Your review was saved.")
+        return redirect("movie_detail", pk=movie.pk)
+    return render(request, "movies/review_form.html", {"movie": movie, "form": form, "is_new": is_new})
+
+
+@login_required
+def report_review(request, pk):
+    review = get_object_or_404(
+        Review.objects.select_related("movie", "user").exclude(user=request.user),
+        pk=pk, is_hidden=False, movie__is_active=True,
+    )
+    form = ReportForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        ReviewReport.objects.get_or_create(review=review, user=request.user, defaults=form.cleaned_data)
+        messages.success(request, "Thank you. An admin will check this review.")
+        return redirect("movie_detail", pk=review.movie.pk)
+    return render(request, "movies/report_form.html", {"review": review, "form": form})
 
 
 def signup(request):

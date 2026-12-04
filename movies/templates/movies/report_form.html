@@ -1,0 +1,12 @@
+{% extends "movies/base.html" %}
+{% block title %}Report a review{% endblock %}
+{% block content %}
+  <h2>Report a review of {{ review.movie.title }}</h2>
+  <blockquote>{{ review.user.username }}: {{ review.text|linebreaksbr }}</blockquote>
+  <form method="post" class="auth">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">Send report</button>
+    <a href="{% url 'movie_detail' review.movie.pk %}">Cancel</a>
+  </form>
+{% endblock %}

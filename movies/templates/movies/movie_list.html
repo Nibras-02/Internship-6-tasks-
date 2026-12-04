@@ -24,5 +24,22 @@
   <section id="results" aria-live="polite">
     {% include "movies/partials/results.html" %}
   </section>
+
+  {% if trending %}
+    <section>
+      <h2>Trending now</h2>
+      <div class="grid">
+        {% for movie in trending %}{% include "movies/partials/card.html" %}{% endfor %}
+      </div>
+    </section>
+  {% endif %}
+  {% if recent %}
+    <section>
+      <h2>Recently released</h2>
+      <div class="grid">
+        {% for movie in recent %}{% include "movies/partials/card.html" %}{% endfor %}
+      </div>
+    </section>
+  {% endif %}
   <script src="{% static 'movies/filters.js' %}"></script>
 {% endblock %}

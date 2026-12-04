@@ -7,11 +7,75 @@ from django.db import transaction
 from django.utils import timezone
 
 from movies import tmdb
-from movies.models import Genre, Language, Movie, Screen, Show
+from movies.models import YOUTUBE_ID, CastMember, Genre, Language, Movie, MovieCast, MoviePoster, Screen, Show
 
 LANGUAGES = {"ml": "Malayalam", "ta": "Tamil", "hi": "Hindi", "te": "Telugu", "en": "English"}
 GENRE_NAMES = {"Science Fiction": "Sci-Fi"}  # match the names already in the database
 SAMPLE_TEXT = "is a made-up film used as sample data."
+# Indian certificates as TMDB writes them, mapped to our choices.
+CERTIFICATES = {
+    "U": "U", "UA": "UA", "U/A": "UA", "A": "A", "S": "S",
+    "UA7+": "UA 7+", "U/A7+": "UA 7+", "UA13+": "UA 13+", "U/A13+": "UA 13+", "UA16+": "UA 16+", "U/A16+": "UA 16+",
+}
+CAST_PER_MOVIE = 8
+POSTERS_PER_MOVIE = 5
+
+
+def get_details(tmdb_id):
+    """One request that also brings the trailer, cast, certificate and posters."""
+    languages = ",".join(LANGUAGES) + ",null"
+    return tmdb.get(
+        f"/movie/{tmdb_id}",
+        language="en-US",
+        append_to_response="videos,credits,release_dates,images",
+        include_video_language=languages,
+        include_image_language=languages,
+    )
+
+
+def pick_trailer(details):
+    videos = [
+        v for v in details.get("videos", {}).get("results", [])
+        if v.get("site") == "YouTube" and v.get("type") in ("Trailer", "Teaser") and YOUTUBE_ID.fullmatch(v.get("key", ""))
+    ]
+    videos.sort(key=lambda v: (v["type"] != "Trailer", not v.get("official")))
+    return videos[0]["key"] if videos else ""
+
+
+def pick_certificate(details):
+    for country in details.get("release_dates", {}).get("results", []):
+        if country.get("iso_3166_1") == "IN":
+            for release in country.get("release_dates", []):
+                code = release.get("certification", "").replace(" ", "").upper()
+                if code in CERTIFICATES:
+                    return CERTIFICATES[code]
+    return ""
+
+
+def save_extras(movie, details):
+    """Fill only what is missing, so changes made in the admin are kept."""
+    movie.trailer_youtube_id = movie.trailer_youtube_id or pick_trailer(details)
+    movie.certificate = movie.certificate or pick_certificate(details)
+    movie.duration_minutes = movie.duration_minutes or details.get("runtime") or None
+    movie.save(update_fields=["trailer_youtube_id", "certificate", "duration_minutes"])
+
+    if not movie.cast.exists():
+        for order, person in enumerate(details.get("credits", {}).get("cast", [])[:CAST_PER_MOVIE]):
+            photo = person.get("profile_path")
+            member, _ = CastMember.objects.get_or_create(
+                tmdb_id=person["id"],
+                defaults={"name": person["name"][:150], "photo_url": tmdb.PHOTO_URL + photo if photo else ""},
+            )
+            MovieCast.objects.get_or_create(
+                movie=movie, member=member,
+                defaults={"character": (person.get("character") or "")[:200], "order": order},
+            )
+
+    if not movie.posters.exists():
+        for order, poster in enumerate(details.get("images", {}).get("posters", [])[:POSTERS_PER_MOVIE]):
+            MoviePoster.objects.get_or_create(
+                movie=movie, image_url=tmdb.IMAGE_URL + poster["file_path"], defaults={"order": order}
+            )
 
 
 class Command(BaseCommand):
@@ -27,6 +91,7 @@ class Command(BaseCommand):
             raise CommandError("No theaters yet. Run: python manage.py seed_data")
         try:
             found = self.download(options["months"], min(options["per_language"], 20))
+            older = self.download_missing([item["id"] for item in found])
         except tmdb.TMDBError as error:
             raise CommandError(str(error))
         if not found:
@@ -34,6 +99,8 @@ class Command(BaseCommand):
 
         with transaction.atomic():  # save everything or nothing
             added = sum(self.save_movie(item) for item in found)
+            for movie, details in older:
+                save_extras(movie, details)
             shows = self.add_shows([item["id"] for item in found])
             hidden = 0
             if options["hide_sample"]:
@@ -66,7 +133,8 @@ class Command(BaseCommand):
             )["results"]
             usable = [m for m in results if m.get("poster_path") and m.get("release_date") and not m.get("adult")]
             for item in usable[:per_language]:
-                details = tmdb.get(f"/movie/{item['id']}", language="en-US")
+                details = get_details(item["id"])
+                item["details"] = details
                 item["runtime"] = details.get("runtime") or None
                 item["language_name"] = language
                 item["genre_names"] = [
@@ -75,6 +143,19 @@ class Command(BaseCommand):
                 movies.append(item)
             self.stdout.write(f"{language}: {len(usable[:per_language])} movies")
         return movies
+
+    def download_missing(self, listed_ids):
+        """Movies imported earlier that are no longer listed still need trailers and cast."""
+        older = Movie.objects.filter(tmdb_id__isnull=False, trailer_youtube_id="", cast__isnull=True).exclude(
+            tmdb_id__in=listed_ids
+        )
+        found = []
+        for movie in older:
+            try:
+                found.append((movie, get_details(movie.tmdb_id)))
+            except tmdb.TMDBError as error:
+                self.stderr.write(f"Skipped {movie.title}: {error}")
+        return found
 
     def save_movie(self, item):
         movie, created = Movie.objects.update_or_create(
@@ -91,6 +172,7 @@ class Command(BaseCommand):
             },
         )
         movie.genres.set([Genre.objects.get_or_create(name=name)[0] for name in item["genre_names"]])
+        save_extras(movie, item["details"])
         return created
 
     def add_shows(self, tmdb_ids):

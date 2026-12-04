@@ -1,9 +1,11 @@
 """Query logic, kept apart from views so it is easy to read and test."""
-from django.db.models import Count, Exists, F, IntegerField, Min, OuterRef, Q, Subquery, Sum
+from datetime import timedelta
+
+from django.db.models import Case, Count, Exists, F, IntegerField, Min, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from .models import Booking, Movie, MovieView, Show
+from .models import Booking, Movie, MovieView, Review, Show
 
 TIMING_FILTERS = {
     "morning": Q(start_time__hour__gte=6, start_time__hour__lt=12),
@@ -59,7 +61,8 @@ def with_card_data(movies, shows=None):
 
 def search_movies(data):
     """Apply search, filters and sorting. `data` is the form's cleaned_data."""
-    movies = Movie.objects.filter(is_active=True)
+    # "score" is the audience rating, or the TMDB rating while there are no reviews.
+    movies = Movie.objects.filter(is_active=True).annotate(score=Coalesce("audience_rating", "rating"))
 
     if data.get("q"):
         movies = movies.filter(title__icontains=data["q"].strip())
@@ -72,7 +75,7 @@ def search_movies(data):
     if data.get("released_to"):
         movies = movies.filter(release_date__lte=data["released_to"])
     if data.get("min_rating") is not None:
-        movies = movies.filter(rating__gte=data["min_rating"])
+        movies = movies.filter(score__gte=data["min_rating"])
 
     shows = matching_shows(data)
     # EXISTS keeps each movie once, and all show filters apply to the SAME show.
@@ -85,7 +88,7 @@ def search_movies(data):
     if sort == "newest":
         return movies.order_by("-release_date", "title", "pk")
     if sort == "rating":
-        return movies.order_by("-rating", "title", "pk")
+        return movies.order_by("-score", "title", "pk")
     if sort == "price_low":
         return movies.order_by(F("min_price").asc(nulls_last=True), "title", "pk")
     if sort == "price_high":
@@ -136,3 +139,61 @@ def recommend_movies(user, limit=4):
 
     # sorted() is stable, so equal scores keep the rating / release date order.
     return sorted(pool, key=score, reverse=True)[:limit]
+
+
+def cards_in_order(ids):
+    """Load movie cards for the ids, keeping the order of the ids."""
+    found = {movie.pk: movie for movie in with_card_data(Movie.objects.filter(pk__in=ids))}
+    return [found[pk] for pk in ids]
+
+
+def similar_movies(movie, limit=4):
+    """Same language counts 3 points, each shared genre counts 2."""
+    genre_ids = [genre.pk for genre in movie.genres.all()]
+    ids = (
+        Movie.objects.filter(is_active=True)
+        .exclude(pk=movie.pk)
+        .annotate(shared=Count("genres", filter=Q(genres__in=genre_ids), distinct=True))
+        .filter(Q(shared__gt=0) | Q(language_id=movie.language_id))
+        .annotate(
+            match=F("shared") * 2
+            + Case(When(language_id=movie.language_id, then=Value(3)), default=Value(0), output_field=IntegerField())
+        )
+        .order_by("-match", "-tmdb_popularity", "-rating", "pk")
+        .values_list("pk", flat=True)[:limit]
+    )
+    return cards_in_order(list(ids))
+
+
+def _recent_total(queryset, expression):
+    """One number per movie, counted by the database."""
+    totals = queryset.order_by().values("movie_ref").annotate(total=expression).values("total")
+    return Coalesce(Subquery(totals, output_field=IntegerField()), 0)
+
+
+def trending_movies(limit=4, days=7):
+    """Activity in the last week: a booked seat 3 points, a review 2, a page view 1.
+    TMDB popularity decides ties, so the row is useful even on a new site."""
+    since = timezone.now() - timedelta(days=days)
+    seats = Booking.objects.filter(
+        show__movie=OuterRef("pk"), status=Booking.Status.CONFIRMED, created_at__gte=since
+    ).annotate(movie_ref=F("show__movie"))
+    reviews = Review.objects.filter(movie=OuterRef("pk"), is_hidden=False, created_at__gte=since).annotate(movie_ref=F("movie"))
+    views = MovieView.objects.filter(movie=OuterRef("pk"), viewed_at__gte=since).annotate(movie_ref=F("movie"))
+    ids = (
+        Movie.objects.filter(is_active=True)
+        .annotate(
+            heat=_recent_total(seats, Sum("seat_count")) * 3
+            + _recent_total(reviews, Count("id")) * 2
+            + _recent_total(views, Count("id"))
+        )
+        .order_by("-heat", "-tmdb_popularity", "-rating", "pk")
+        .values_list("pk", flat=True)[:limit]
+    )
+    return cards_in_order(list(ids))
+
+
+def recently_released(limit=4, days=60):
+    today = timezone.localdate()
+    movies = Movie.objects.filter(is_active=True, release_date__lte=today, release_date__gte=today - timedelta(days=days))
+    return list(with_card_data(movies).order_by("-release_date", "-tmdb_popularity", "pk")[:limit])

@@ -1,8 +1,9 @@
 """Database tables for movie discovery."""
+import re
 import secrets
 
 from django.conf import settings
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator, URLValidator
 from django.db import models
 
 
@@ -59,7 +60,22 @@ class Screen(models.Model):
         return f"{self.theater} - {self.name}"
 
 
+# A YouTube video id is exactly 11 of these characters.
+YOUTUBE_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+
+
 class Movie(models.Model):
+    class Certificate(models.TextChoices):
+        U = "U", "U"
+        UA = "UA", "UA"
+        UA7 = "UA 7+", "UA 7+"
+        UA13 = "UA 13+", "UA 13+"
+        UA16 = "UA 16+", "UA 16+"
+        A = "A", "A"
+        S = "S", "S"
+
+    DEFAULT_MINUTES = 150  # used when the duration is unknown
+
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True)
     language = models.ForeignKey(Language, on_delete=models.PROTECT, related_name="movies")
@@ -80,11 +96,112 @@ class Movie(models.Model):
     tmdb_popularity = models.FloatField(default=0)
     is_active = models.BooleanField("shown on the site", default=True, db_index=True)
 
+    certificate = models.CharField("age certificate", max_length=10, blank=True, choices=Certificate.choices)
+    # Only the video id is stored, never a whole link or embed code typed by someone.
+    trailer_youtube_id = models.CharField(
+        max_length=11, blank=True, validators=[RegexValidator(r"^[A-Za-z0-9_-]{11}\Z", "Not a YouTube video id.")]
+    )
+    # Calculated from reviews (see reviews.py). Empty until the first review.
+    audience_rating = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True, editable=False)
+    review_count = models.PositiveIntegerField(default=0, editable=False)
+
     class Meta:
         ordering = ["title"]
 
     def __str__(self):
         return self.title
+
+    @property
+    def display_rating(self):
+        return self.rating if self.audience_rating is None else self.audience_rating
+
+    @property
+    def trailer_embed_url(self):
+        if not YOUTUBE_ID.fullmatch(self.trailer_youtube_id or ""):
+            return ""
+        return f"https://www.youtube-nocookie.com/embed/{self.trailer_youtube_id}"
+
+
+class CastMember(models.Model):
+    name = models.CharField(max_length=150)
+    photo_url = models.URLField(blank=True)
+    tmdb_id = models.PositiveIntegerField(unique=True, null=True, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class MovieCast(models.Model):
+    """Which person plays which character in which movie."""
+
+    movie = models.ForeignKey(Movie, on_delete=models.CASCADE, related_name="cast")
+    member = models.ForeignKey(CastMember, on_delete=models.CASCADE, related_name="roles")
+    character = models.CharField(max_length=200, blank=True)
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "pk"]
+        verbose_name = "cast role"
+        constraints = [models.UniqueConstraint(fields=["movie", "member"], name="one_role_row_per_person")]
+
+    def __str__(self):
+        return f"{self.member} in {self.movie}"
+
+
+class MoviePoster(models.Model):
+    movie = models.ForeignKey(Movie, on_delete=models.CASCADE, related_name="posters")
+    image_url = models.URLField("image link (https)", validators=[URLValidator(schemes=["https"])])
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "pk"]
+        constraints = [models.UniqueConstraint(fields=["movie", "image_url"], name="no_duplicate_poster")]
+
+    def __str__(self):
+        return f"Poster of {self.movie}"
+
+
+class Review(models.Model):
+    movie = models.ForeignKey(Movie, on_delete=models.CASCADE, related_name="reviews")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reviews")
+    score = models.PositiveSmallIntegerField(validators=[MinValueValidator(1), MaxValueValidator(10)])
+    text = models.TextField(max_length=2000)
+    is_hidden = models.BooleanField("hidden by admin", default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [models.UniqueConstraint(fields=["movie", "user"], name="one_review_per_user_movie")]
+        indexes = [models.Index(fields=["movie", "is_hidden", "-created_at"], name="review_movie_time_idx")]
+
+    def __str__(self):
+        return f"{self.user} on {self.movie}: {self.score}/10"
+
+
+class ReviewReport(models.Model):
+    class Reason(models.TextChoices):
+        SPAM = "spam", "Spam or advertising"
+        ABUSE = "abuse", "Abusive or hateful"
+        SPOILER = "spoiler", "Contains spoilers"
+        OTHER = "other", "Something else"
+
+    review = models.ForeignKey(Review, on_delete=models.CASCADE, related_name="reports")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="review_reports")
+    reason = models.CharField(max_length=20, choices=Reason.choices)
+    note = models.CharField("details (optional)", max_length=300, blank=True)
+    resolved = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["resolved", "-created_at"]
+        constraints = [models.UniqueConstraint(fields=["review", "user"], name="one_report_per_user_review")]
+
+    def __str__(self):
+        return f"{self.get_reason_display()} - {self.review}"
 
 
 class Show(models.Model):

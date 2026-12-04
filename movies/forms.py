@@ -3,7 +3,7 @@ from django import forms
 from django.contrib.auth.forms import UserCreationForm
 
 from .booking import MAX_SEATS, SEAT_CHOICES
-from .models import City, Genre, Language, Theater
+from .models import City, Genre, Language, Review, ReviewReport, Theater
 
 TIMING_CHOICES = [
     ("", "Any time"),
@@ -60,3 +60,21 @@ class BookingForm(forms.Form):
         if len(seats) > MAX_SEATS:
             raise forms.ValidationError(f"You can book at most {MAX_SEATS} seats at once.")
         return seats
+
+
+class ReviewForm(forms.ModelForm):
+    score = forms.TypedChoiceField(
+        label="Your rating (out of 10)", coerce=int, choices=[(n, n) for n in range(10, 0, -1)]
+    )
+
+    class Meta:
+        model = Review
+        fields = ["score", "text"]
+        labels = {"text": "Your review"}
+        widgets = {"text": forms.Textarea(attrs={"rows": 5})}
+
+
+class ReportForm(forms.ModelForm):
+    class Meta:
+        model = ReviewReport
+        fields = ["reason", "note"]
