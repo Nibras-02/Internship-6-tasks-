@@ -77,6 +77,9 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
+# How long chosen seats are kept for one user before they are released.
+SEAT_HOLD_SECONDS = 120
+
 # Online: PostgreSQL from DATABASE_URL. On your laptop: a SQLite file.
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 if DATABASE_URL:
@@ -86,6 +89,8 @@ else:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+            # SQLite has no row locks: take the write lock as a transaction starts, and wait for it.
+            "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 20},
         }
     }
 

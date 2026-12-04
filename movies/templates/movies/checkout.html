@@ -1,0 +1,26 @@
+{% extends "movies/base.html" %}
+{% load static %}
+{% block title %}Checkout{% endblock %}
+{% block content %}
+  <h2>Checkout: {{ show.movie.title }}</h2>
+  <p class="countdown" id="countdown" data-seconds="{{ seconds_left }}" data-expired-url="{% url 'checkout' show.pk %}">
+    Seats held for <strong id="time-left">{{ seconds_left }} seconds</strong>
+  </p>
+  <div class="auth booking">
+    <p>{{ show.screen }}<br>{{ show.start_time|date:"D d M, h:i A" }}</p>
+    <p>Seats: <strong>{{ seats|join:", " }}</strong><br>Total: <strong>&#8377;{{ total|floatformat:0 }}</strong></p>
+    <p><a href="{% url 'book_show' show.pk %}">Change seats</a></p>
+    <form method="post">
+      {% csrf_token %}
+      {% if form.errors %}<div class="errors">{{ form.email.errors|join:" " }}</div>{% endif %}
+      <p>{{ form.email.label }}: {{ form.email }}</p>
+      <p><small>Test mode: no money is taken. Online payment comes later.</small></p>
+      <button type="submit">Confirm booking</button>
+    </form>
+    <form method="post" action="{% url 'release_hold' show.pk %}">
+      {% csrf_token %}
+      <button type="submit">Cancel and release seats</button>
+    </form>
+  </div>
+  <script src="{% static 'movies/seats.js' %}"></script>
+{% endblock %}

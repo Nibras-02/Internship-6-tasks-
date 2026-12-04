@@ -21,6 +21,16 @@ If Redis was down during a booking: `python manage.py resend_tickets`
 - If the queue is unavailable the booking still succeeds and stays "Pending".
 - A failed email is retried 5 times, waiting 30, 60, 120, 240 and 480 seconds, then marked "Failed".
 - The database allows each seat of a show to be booked only once.
+
+## Seat selection and holds (Task 5)
+
+- Choose up to 8 seats, then they are held for 2 minutes while you finish; change or release them before confirming.
+- The seat map shows Available, Your selection, Reserved and Booked, and refreshes every 3 seconds
+  (polling, because the site runs on serverless functions without long-lived connections).
+- Every seat change runs in `transaction.atomic()` after locking the show row (`select_for_update`),
+  and unique constraints on (show, seat) back this up.
+- An expired hold counts as free immediately; its row is deleted at the next seat change for that show.
+- Parallel-request tests run only on PostgreSQL (`DATABASE_URL`), as used on the live site.
 - The PDF is built when needed, so no ticket files are stored.
 - The QR code opens a verification page. It uses SITE_URL, so a phone can only open it on a deployed site.
 
@@ -109,7 +119,6 @@ Sample shows are in the next 30 days; `python manage.py seed_data --reset` recre
 
 ## Current limits
 - Payment is simulated (reference starts with TEST-) until Task 4.
-- Seats are not held while choosing; the 2-minute hold comes in Task 5.
 - Every screen has the same 40-seat layout.
 - SQLite on a laptop; PostgreSQL on the live site.
 - Title search uses `icontains`, which a normal index does not speed up.

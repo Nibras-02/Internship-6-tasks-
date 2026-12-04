@@ -4,14 +4,17 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles import finders
 from django.core.paginator import Paginator
 from django.db.models import Exists, OuterRef
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST
 
-from .booking import MAX_SEATS, SEAT_ROWS, BookingError, create_booking
-from .forms import BookingForm, MovieFilterForm, ReportForm, ReviewForm, SignupForm
+from .booking import confirm_hold
+from .forms import CheckoutForm, MovieFilterForm, ReportForm, ReviewForm, SeatForm, SignupForm
 from .models import Booking, Movie, MovieView, Review, ReviewReport, Show
 from .reviews import has_watched, watched_bookings
+from .seats import MAX_SEATS, SEAT_ROWS, BookingError, current_hold, hold_seats, release_seats, seat_states
 from .services import (
     matching_shows,
     recently_released,
@@ -119,32 +122,85 @@ def signup(request):
     return render(request, "registration/signup.html", {"form": form})
 
 
+def bookable_show(show_id):
+    return get_object_or_404(
+        Show.objects.select_related("movie", "screen__theater__city"),
+        pk=show_id, start_time__gt=timezone.now(), movie__is_active=True,
+    )
+
+
+@never_cache
 @login_required
 def book_show(request, show_id):
-    show = get_object_or_404(
-        Show.objects.select_related("movie", "screen__theater__city"), pk=show_id, start_time__gt=timezone.now(), movie__is_active=True
-    )
-    form = BookingForm(request.POST or None, initial={"email": request.user.email})
-    selected = request.POST.getlist("seats")
+    """Step 1: pick seats. Submitting holds them for 2 minutes."""
+    show = bookable_show(show_id)
+    form = SeatForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         try:
-            booking = create_booking(request.user, show, form.cleaned_data["seats"], form.cleaned_data["email"])
+            hold_seats(request.user, show, form.cleaned_data["seats"])
         except BookingError as error:
             form.add_error(None, str(error))
         else:
-            messages.success(
-                request,
-                f"Booking {booking.reference} confirmed. Your ticket will be emailed to {booking.email}. "
-                "You can also download it below.",
-            )
-            return redirect("booking_history")
+            return redirect("checkout", show_id=show.pk)
 
-    taken = set(show.booked_seats.values_list("label", flat=True))
-    rows = [
-        [{"label": label, "taken": label in taken, "checked": label in selected} for label in row]
-        for row in SEAT_ROWS
-    ]
-    return render(request, "movies/book_show.html", {"show": show, "form": form, "rows": rows, "max_seats": MAX_SEATS})
+    state = seat_states(request.user, show)
+    selected = set(request.POST.getlist("seats")) if request.method == "POST" else set(state["mine"])
+
+    def seat(label):
+        status = "booked" if label in state["booked"] else "reserved" if label in state["reserved"] else "available"
+        return {"label": label, "status": status, "checked": status == "available" and label in selected}
+
+    context = {
+        "show": show, "form": form, "state": state, "max_seats": MAX_SEATS,
+        "rows": [[seat(label) for label in row] for row in SEAT_ROWS],
+    }
+    return render(request, "movies/book_show.html", context)
+
+
+@never_cache
+@login_required
+def seat_status(request, show_id):
+    """Asked by the seat page every few seconds for live availability."""
+    return JsonResponse(seat_states(request.user, bookable_show(show_id)))
+
+
+@never_cache
+@login_required
+def checkout(request, show_id):
+    """Step 2: review the held seats and confirm before the time runs out."""
+    show = bookable_show(show_id)
+    form = CheckoutForm(request.POST or None, initial={"email": request.user.email})
+    if request.method == "POST" and form.is_valid():
+        try:
+            booking = confirm_hold(request.user, show, form.cleaned_data["email"])
+        except BookingError as error:
+            messages.error(request, str(error))
+            return redirect("book_show", show_id=show.pk)
+        messages.success(
+            request,
+            f"Booking {booking.reference} confirmed. Your ticket will be emailed to {booking.email}. "
+            "You can also download it below.",
+        )
+        return redirect("booking_history")
+
+    seats, seconds_left = current_hold(request.user, show)
+    if not seats:
+        messages.error(request, "Your seat hold has ended, so the seats were released. Please choose again.")
+        return redirect("book_show", show_id=show.pk)
+    context = {
+        "show": show, "form": form, "seats": seats,
+        "seconds_left": seconds_left, "total": show.price * len(seats),
+    }
+    return render(request, "movies/checkout.html", context)
+
+
+@require_POST
+@login_required
+def release_hold(request, show_id):
+    show = bookable_show(show_id)
+    release_seats(request.user, show)
+    messages.success(request, "Your seats were released.")
+    return redirect("book_show", show_id=show.pk)
 
 
 @login_required

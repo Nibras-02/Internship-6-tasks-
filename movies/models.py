@@ -287,6 +287,24 @@ class BookedSeat(models.Model):
         return self.label
 
 
+class SeatHold(models.Model):
+    """A seat kept for one user for a short time while they finish booking."""
+
+    show = models.ForeignKey(Show, on_delete=models.CASCADE, related_name="holds")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="seat_holds")
+    label = models.CharField(max_length=5)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["label"]
+        # The database itself refuses two holds on one seat of a show.
+        constraints = [models.UniqueConstraint(fields=["show", "label"], name="one_hold_per_seat")]
+        indexes = [models.Index(fields=["show", "expires_at"], name="hold_show_expiry_idx")]
+
+    def __str__(self):
+        return f"{self.label} held by {self.user}"
+
+
 class MovieView(models.Model):
     """Remembers the last time a user opened a movie page."""
 

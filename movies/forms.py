@@ -2,8 +2,8 @@
 from django import forms
 from django.contrib.auth.forms import UserCreationForm
 
-from .booking import MAX_SEATS, SEAT_CHOICES
 from .models import City, Genre, Language, Review, ReviewReport, Theater
+from .seats import MAX_SEATS, SEAT_CHOICES
 
 TIMING_CHOICES = [
     ("", "Any time"),
@@ -49,17 +49,19 @@ class SignupForm(UserCreationForm):
         fields = ["username", "email"]
 
 
-class BookingForm(forms.Form):
+class SeatForm(forms.Form):
     seats = forms.MultipleChoiceField(
         choices=SEAT_CHOICES, error_messages={"required": "Choose at least one seat."}
     )
-    email = forms.EmailField(label="Send ticket to")
-
     def clean_seats(self):
         seats = self.cleaned_data["seats"]
         if len(seats) > MAX_SEATS:
             raise forms.ValidationError(f"You can book at most {MAX_SEATS} seats at once.")
         return seats
+
+
+class CheckoutForm(forms.Form):
+    email = forms.EmailField(label="Send ticket to")
 
 
 class ReviewForm(forms.ModelForm):

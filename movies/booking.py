@@ -3,22 +3,10 @@ import logging
 import secrets
 
 from django.db import IntegrityError, transaction
-from django.utils import timezone
-
-from .models import BookedSeat, Booking
+from .models import BookedSeat, Booking, SeatHold
+from .seats import BookingError, check_free, check_request, lock_show
 
 logger = logging.getLogger(__name__)
-
-# Every screen has rows A-E with 8 seats each.
-SEAT_ROWS = [[f"{row}{number}" for number in range(1, 9)] for row in "ABCDE"]
-SEAT_CHOICES = [(label, label) for row in SEAT_ROWS for label in row]
-VALID_SEATS = {label for label, _ in SEAT_CHOICES}
-MAX_SEATS = 8
-
-
-class BookingError(Exception):
-    """A problem the user can be told about."""
-
 
 def queue_ticket_email(booking_id):
     """Hand the email to Celery. Never lets a queue problem break the booking."""
@@ -35,13 +23,12 @@ def queue_ticket_email(booking_id):
 
 def create_booking(user, show, seat_labels, email):
     seats = sorted(set(seat_labels))
-    if not seats or len(seats) > MAX_SEATS or not set(seats) <= VALID_SEATS:
-        raise BookingError(f"Choose between 1 and {MAX_SEATS} valid seats.")
-    if show.start_time <= timezone.now():
-        raise BookingError("This show has already started.")
+    check_request(show, seats)
 
     try:
         with transaction.atomic():  # either everything is saved or nothing
+            lock_show(show)
+            check_free(user, show, seats)
             booking = Booking.objects.create(
                 user=user,
                 show=show,
@@ -52,8 +39,22 @@ def create_booking(user, show, seat_labels, email):
                 payment_reference="TEST-" + secrets.token_hex(6).upper(),
             )
             BookedSeat.objects.bulk_create(BookedSeat(booking=booking, show=show, label=s) for s in seats)
+            SeatHold.objects.filter(show=show, user=user, label__in=seats).delete()
             # Queue only after the booking is really saved.
             transaction.on_commit(lambda: queue_ticket_email(booking.pk))
     except IntegrityError:
         raise BookingError("One of those seats was just booked. Please choose again.")
     return booking
+
+
+def confirm_hold(user, show, email):
+    """Turn the user's held seats into a booking. A second click finds no hold."""
+    with transaction.atomic():
+        lock_show(show)
+        seats = list(SeatHold.objects.filter(show=show, user=user).values_list("label", flat=True))
+        if not seats:
+            raise BookingError(
+                "Your seat hold has ended. If you already confirmed, check My bookings; "
+                "otherwise choose seats again."
+            )
+        return create_booking(user, show, seats, email)

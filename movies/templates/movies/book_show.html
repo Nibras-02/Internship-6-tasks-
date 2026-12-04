@@ -1,28 +1,42 @@
 {% extends "movies/base.html" %}
+{% load static %}
 {% block title %}Book {{ show.movie.title }}{% endblock %}
 {% block content %}
   <p><a href="{% url 'movie_detail' show.movie.pk %}">&laquo; Back</a></p>
   <h2>{{ show.movie.title }}</h2>
   <p>{{ show.screen }} &middot; {{ show.start_time|date:"D d M, h:i A" }} &middot; &#8377;{{ show.price|floatformat:0 }} per seat</p>
-  <form class="auth booking" method="post">
+
+  {% if state.mine %}
+    <p class="notice">You are holding {{ state.mine|join:", " }}. Change your choice below, or <a href="{% url 'checkout' show.pk %}">continue to checkout</a>.</p>
+  {% endif %}
+
+  <form class="auth booking" method="post" id="seat-form"
+        data-url="{% url 'seat_status' show.pk %}" data-max="{{ max_seats }}" data-price="{{ show.price|floatformat:0 }}">
     {% csrf_token %}
     {% if form.errors %}
       <div class="errors">{% for errors in form.errors.values %}{% for error in errors %}<div>{{ error }}</div>{% endfor %}{% endfor %}</div>
     {% endif %}
-    <p>Choose up to {{ max_seats }} seats. Greyed seats are already booked.</p>
+    <p>Choose up to {{ max_seats }} seats. They are held for 2 minutes while you finish.</p>
+    <ul class="legend">
+      <li><span class="key available"></span> Available</li>
+      <li><span class="key selected"></span> Your selection</li>
+      <li><span class="key reserved"></span> Reserved (someone is booking)</li>
+      <li><span class="key booked"></span> Booked</li>
+    </ul>
     <p class="screen-line">SCREEN</p>
     {% for row in rows %}
       <div class="seat-row">
         {% for seat in row %}
-          <label class="seat{% if seat.taken %} taken{% endif %}">
-            <input type="checkbox" name="seats" value="{{ seat.label }}"{% if seat.taken %} disabled{% elif seat.checked %} checked{% endif %}>
+          <label class="seat {{ seat.status }}" title="{{ seat.label }}: {{ seat.status }}">
+            <input type="checkbox" name="seats" value="{{ seat.label }}"{% if seat.status != "available" %} disabled{% elif seat.checked %} checked{% endif %}>
             {{ seat.label }}
           </label>
         {% endfor %}
       </div>
     {% endfor %}
-    <p>{{ form.email.label }}: {{ form.email }}</p>
-    <p><small>Test mode: no money is taken. Online payment comes later.</small></p>
-    <button type="submit">Confirm booking</button>
+    <p><span id="available">{{ state.available }}</span> seats free &middot; <span id="summary"></span></p>
+    <p id="warning" class="errors" role="alert" hidden></p>
+    <button type="submit">{% if state.mine %}Update seats{% else %}Hold seats and continue{% endif %}</button>
   </form>
+  <script src="{% static 'movies/seats.js' %}"></script>
 {% endblock %}

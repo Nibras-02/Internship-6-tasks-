@@ -5,7 +5,7 @@ from django.db.models import Count, Q
 from .booking import queue_ticket_email
 from .models import (
     BookedSeat, Booking, CastMember, City, Genre, Language, Movie, MovieCast, MoviePoster,
-    MovieView, Review, ReviewReport, Screen, Show, Theater,
+    MovieView, Review, ReviewReport, SeatHold, Screen, Show, Theater,
 )
 from .reviews import update_rating
 from .youtube import video_id
@@ -122,6 +122,18 @@ class BookingAdmin(admin.ModelAdmin):
         Booking.objects.filter(pk__in=ids).update(email_status=Booking.EmailStatus.PENDING)
         queued = sum(queue_ticket_email(pk) for pk in ids)
         self.message_user(request, f"Queued {queued} of {len(ids)} ticket email(s).")
+
+
+@admin.register(SeatHold)
+class SeatHoldAdmin(admin.ModelAdmin):
+    list_display = ["label", "show", "user", "expires_at"]
+    list_select_related = ["user", "show__movie", "show__screen__theater__city"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(MovieView)

@@ -147,8 +147,10 @@ class TicketTests(TestCase):
         self.client.force_login(self.user)
         url = reverse("book_show", args=[self.show.pk])
         self.assertContains(self.client.get(url), 'value="A1"')
-        self.assertContains(self.client.post(url, {"email": "buyer@example.com"}), "Choose at least one seat")
+        self.assertContains(self.client.post(url, {}), "Choose at least one seat")
+        checkout = reverse("checkout", args=[self.show.pk])
+        self.assertRedirects(self.client.post(url, {"seats": ["D1", "D2"]}), checkout)
         with mock.patch(QUEUE):
-            response = self.client.post(url, {"seats": ["D1", "D2"], "email": "buyer@example.com"}, follow=True)
+            response = self.client.post(checkout, {"email": "buyer@example.com"}, follow=True)
         self.assertContains(response, "confirmed")
-        self.assertContains(self.client.get(url), "seat taken")
+        self.assertContains(self.client.get(url), "seat booked")
