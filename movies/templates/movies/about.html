@@ -1,0 +1,10 @@
+{% extends "movies/base.html" %}
+{% load static %}
+{% block title %}Credits{% endblock %}
+{% block content %}
+  <h2>Credits</h2>
+  {% if has_logo %}<img class="tmdb-logo" src="{% static 'movies/tmdb-logo.svg' %}" alt="TMDB logo">{% endif %}
+  <p>Movie information and posters are provided by TMDB (The Movie Database).</p>
+  <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+  <p>Theaters, show timings and prices on this site are sample data.</p>
+{% endblock %}

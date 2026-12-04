@@ -91,6 +91,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGIN_REDIRECT_URL = "movie_list"
 LOGOUT_REDIRECT_URL = "movie_list"
 
+# Real movie data (https://www.themoviedb.org). Keep the token in .env only.
+TMDB_READ_TOKEN = os.environ.get("TMDB_READ_TOKEN", "").strip()
+
 # ---- Task 2: tickets, email and background tasks ----
 SITE_URL = os.environ.get("SITE_URL", "http://127.0.0.1:8000")  # used inside the QR code
 

@@ -1,4 +1,7 @@
 <article class="card">
+  <a class="poster" href="{% url 'movie_detail' movie.pk %}">
+    {% if movie.poster_url %}<img src="{{ movie.poster_url }}" alt="Poster of {{ movie.title }}" loading="lazy">{% else %}<span>No poster</span>{% endif %}
+  </a>
   <h3><a href="{% url 'movie_detail' movie.pk %}">{{ movie.title }}</a></h3>
   <p>{{ movie.language }} &middot; {% for genre in movie.genres.all %}{{ genre }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>
   <p>Rating {{ movie.rating }}/10 &middot; Released {{ movie.release_date|date:"d M Y" }}</p>

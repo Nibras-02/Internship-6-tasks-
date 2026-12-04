@@ -24,6 +24,16 @@ If Redis was down during a booking: `python manage.py resend_tickets`
 - The PDF is built when needed, so no ticket files are stored.
 - The QR code opens a verification page. It uses SITE_URL, so a phone can only open it on a deployed site.
 
+## Real movie data (TMDB)
+1. Create a free account at themoviedb.org and request a developer API key (non-commercial use).
+2. Put the "API Read Access Token" in `.env` as `TMDB_READ_TOKEN=`.
+3. `python manage.py import_movies --hide-sample`
+
+Movies and posters come from TMDB. Theaters, show timings and prices are sample data.
+Sample movies are hidden, not deleted, so old bookings keep working.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
 ## Run on Windows (Command Prompt, inside this folder)
     py -m venv venv
     venv\Scripts\activate

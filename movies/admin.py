@@ -15,8 +15,8 @@ class TheaterAdmin(admin.ModelAdmin):
 
 @admin.register(Movie)
 class MovieAdmin(admin.ModelAdmin):
-    list_display = ["title", "language", "release_date", "rating"]
-    list_filter = ["language", "genres"]
+    list_display = ["title", "language", "release_date", "rating", "is_active"]
+    list_filter = ["is_active", "language", "genres"]
     search_fields = ["title"]
     filter_horizontal = ["genres"]
     list_select_related = ["language"]

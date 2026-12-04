@@ -28,3 +28,8 @@ th, td { text-align: left; padding: 8px; border-bottom: 1px solid #e2e4e9; }
 .screen-line { text-align: center; border-bottom: 3px solid #1d2333; color: #555; }
 .ok { color: #1e7b34; }
 .bad { color: #b3261e; }
+.poster { display: flex; align-items: center; justify-content: center; aspect-ratio: 2 / 3; background: #dfe2e8; border-radius: 6px; overflow: hidden; margin-bottom: 8px; color: #666; text-decoration: none; }
+.poster img { width: 100%; height: 100%; object-fit: cover; }
+.detail-poster { width: 220px; max-width: 100%; border-radius: 8px; }
+footer { text-align: center; font-size: .8rem; color: #666; padding: 20px; }
+.tmdb-logo { width: 120px; }

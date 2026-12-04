@@ -59,7 +59,7 @@ def with_card_data(movies, shows=None):
 
 def search_movies(data):
     """Apply search, filters and sorting. `data` is the form's cleaned_data."""
-    movies = Movie.objects.all()
+    movies = Movie.objects.filter(is_active=True)
 
     if data.get("q"):
         movies = movies.filter(title__icontains=data["q"].strip())
@@ -90,7 +90,7 @@ def search_movies(data):
         return movies.order_by(F("min_price").asc(nulls_last=True), "title", "pk")
     if sort == "price_high":
         return movies.order_by(F("min_price").desc(nulls_last=True), "title", "pk")
-    return movies.annotate(popularity=popularity_subquery()).order_by("-popularity", "-rating", "title", "pk")
+    return movies.annotate(popularity=popularity_subquery()).order_by("-popularity", "-tmdb_popularity", "-rating", "title", "pk")
 
 
 def recommend_movies(user, limit=4):
@@ -117,18 +117,18 @@ def recommend_movies(user, limit=4):
         for row in Movie.objects.filter(pk__in=ids).order_by().values("language_id").annotate(n=Count("id")):
             language_score[row["language_id"]] = language_score.get(row["language_id"], 0) + weight * row["n"]
 
-    candidates = Movie.objects.exclude(pk__in=booked_ids)
+    candidates = Movie.objects.filter(is_active=True).exclude(pk__in=booked_ids)
 
     if not genre_score and not language_score:
         # New user with no history: show popular movies instead.
         popular = candidates.annotate(popularity=popularity_subquery())
-        return list(with_card_data(popular).order_by("-popularity", "-rating", "pk")[:limit])
+        return list(with_card_data(popular).order_by("-popularity", "-tmdb_popularity", "-rating", "pk")[:limit])
 
     related = candidates.filter(
         Q(genres__in=genre_score.keys()) | Q(language_id__in=language_score.keys())
     ).values("pk")
     pool = list(
-        with_card_data(Movie.objects.filter(pk__in=related)).order_by("-rating", "-release_date", "pk")[:200]
+        with_card_data(Movie.objects.filter(pk__in=related, is_active=True)).order_by("-rating", "-release_date", "pk")[:200]
     )
 
     def score(movie):

@@ -1,6 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
+from django.contrib.staticfiles import finders
 from django.core.paginator import Paginator
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -35,7 +36,7 @@ def movie_list(request):
 
 
 def movie_detail(request, pk):
-    movie = get_object_or_404(Movie.objects.select_related("language").prefetch_related("genres"), pk=pk)
+    movie = get_object_or_404(Movie.objects.filter(is_active=True).select_related("language").prefetch_related("genres"), pk=pk)
     if request.user.is_authenticated:
         # One row per user and movie; saving again refreshes viewed_at.
         MovieView.objects.update_or_create(user=request.user, movie=movie)
@@ -59,7 +60,7 @@ def signup(request):
 @login_required
 def book_show(request, show_id):
     show = get_object_or_404(
-        Show.objects.select_related("movie", "screen__theater__city"), pk=show_id, start_time__gt=timezone.now()
+        Show.objects.select_related("movie", "screen__theater__city"), pk=show_id, start_time__gt=timezone.now(), movie__is_active=True
     )
     form = BookingForm(request.POST or None, initial={"email": request.user.email})
     selected = request.POST.getlist("seats")
@@ -124,3 +125,9 @@ def verify_ticket(request, token):
     return render(
         request, "movies/verify.html", {"booking": booking, "valid": valid}, status=200 if booking else 404
     )
+
+
+def about(request):
+    # Shows the official TMDB logo if you have saved it in movies/static/movies/.
+    logo = finders.find("movies/tmdb-logo.svg")
+    return render(request, "movies/about.html", {"has_logo": bool(logo)})

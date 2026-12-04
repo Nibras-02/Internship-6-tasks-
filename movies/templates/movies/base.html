@@ -23,5 +23,9 @@
   <main>
     {% for message in messages %}<p class="notice">{{ message }}</p>{% endfor %}
     {% block content %}{% endblock %}</main>
+  <footer>
+    This product uses the TMDB API but is not endorsed or certified by TMDB.
+    <a href="{% url 'about' %}">Credits</a>
+  </footer>
 </body>
 </html>
