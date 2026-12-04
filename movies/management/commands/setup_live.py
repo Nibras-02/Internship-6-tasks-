@@ -23,6 +23,15 @@ class Command(BaseCommand):
         self.add_movies()
         self.add_admin()
         self.add_demo_viewer()
+        self.add_test_bookings()
+
+    def add_test_bookings(self):
+        """BULK_BOOKINGS=100000 adds test data once; BULK_BOOKINGS=delete removes it."""
+        count = os.environ.get("BULK_BOOKINGS", "")
+        if count == "delete":
+            call_command("seed_bulk_bookings", delete=True, stdout=self.stdout)
+        elif count.isdigit() and int(count) > 0:
+            call_command("seed_bulk_bookings", count=int(count), if_missing=True, stdout=self.stdout)
 
     @transaction.atomic
     def add_theaters(self):

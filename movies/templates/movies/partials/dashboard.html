@@ -1,0 +1,85 @@
+{% if summary %}
+<p class="hint">Updated {{ now|date:"h:i:s A" }}. Refreshes every 15 seconds.</p>
+
+<h3>Revenue now <small>(the week starts on Monday, so it can include days of last month)</small></h3>
+<div class="kpis">
+  <div class="card"><p>Today</p><h3>&#8377;{{ current.today|floatformat:"0g" }}</h3></div>
+  <div class="card"><p>This week</p><h3>&#8377;{{ current.week|floatformat:"0g" }}</h3></div>
+  <div class="card"><p>This month</p><h3>&#8377;{{ current.month|floatformat:"0g" }}</h3></div>
+  <div class="card"><p>This year</p><h3>&#8377;{{ current.year|floatformat:"0g" }}</h3></div>
+</div>
+
+<h3>Selected dates</h3>
+<div class="kpis">
+  <div class="card"><p>Revenue</p><h3>&#8377;{{ summary.revenue|floatformat:"0g" }}</h3></div>
+  <div class="card"><p>Bookings</p><h3>{{ summary.bookings|floatformat:"0g" }}</h3></div>
+  <div class="card"><p>Tickets</p><h3>{{ summary.tickets|floatformat:"0g" }}</h3></div>
+  <div class="card"><p>Cancellations</p><h3>{{ summary.cancellations|floatformat:"0g" }}</h3></div>
+  <div class="card"><p>Refunds</p><h3>&#8377;{{ summary.refunds|floatformat:"0g" }}</h3></div>
+  <div class="card"><p>New users</p><h3>{{ summary.new_users|floatformat:"0g" }}</h3></div>
+</div>
+
+<p>Download CSV:
+  {% for report, name in reports %}<a href="{% url 'export_csv' %}?report={{ report }}&amp;{{ query }}">{{ name }}</a> {% endfor %}
+</p>
+
+<h3>Revenue and booking trend <small>(by booking date)</small></h3>
+<div class="scroll"><table>
+  <tr><th>Period</th><th>Revenue</th><th class="wide"></th><th>Bookings</th><th>Tickets</th></tr>
+  {% for row in trend %}
+    <tr><td>{{ row.period|date:"d M Y" }}</td><td>&#8377;{{ row.revenue|floatformat:"0g" }}</td>
+        <td><div class="bar" style="width: {{ row.bar }}%"></div></td><td>{{ row.bookings }}</td><td>{{ row.tickets }}</td></tr>
+  {% empty %}<tr><td colspan="5">No bookings in these dates.</td></tr>{% endfor %}
+</table></div>
+
+<h3>Peak booking hours</h3>
+<div class="scroll"><table>
+  <tr><th>Hour</th><th>Bookings</th><th class="wide"></th></tr>
+  {% for row in hours %}
+    <tr><td>{{ row.hour }}</td><td>{{ row.bookings }}</td><td><div class="bar" style="width: {{ row.bar }}%"></div></td></tr>
+  {% endfor %}
+</table></div>
+
+<h3>Top movies</h3>
+<table>
+  <tr><th>Movie</th><th>Revenue</th><th class="wide"></th><th>Tickets</th></tr>
+  {% for row in movies %}
+    <tr><td>{{ row.show__movie__title }}</td><td>&#8377;{{ row.revenue|floatformat:"0g" }}</td>
+        <td><div class="bar" style="width: {{ row.bar }}%"></div></td><td>{{ row.tickets }}</td></tr>
+  {% empty %}<tr><td colspan="4">No data.</td></tr>{% endfor %}
+</table>
+
+<h3>Top theaters</h3>
+<table>
+  <tr><th>Theater</th><th>Revenue</th><th class="wide"></th><th>Tickets</th></tr>
+  {% for row in theaters %}
+    <tr><td>{{ row.show__screen__theater__name }}, {{ row.show__screen__theater__city__name }}</td><td>&#8377;{{ row.revenue|floatformat:"0g" }}</td>
+        <td><div class="bar" style="width: {{ row.bar }}%"></div></td><td>{{ row.tickets }}</td></tr>
+  {% empty %}<tr><td colspan="4">No data.</td></tr>{% endfor %}
+</table>
+
+<h3>Seat occupancy per theater <small>(shows playing in these dates)</small></h3>
+<table>
+  <tr><th>Theater</th><th>Shows</th><th>Sold / offered</th><th>Occupancy</th><th class="wide"></th></tr>
+  {% for row in occupancy %}
+    <tr><td>{{ row.theater }}, {{ row.city }}</td><td>{{ row.shows }}</td><td>{{ row.sold }} / {{ row.seats }}</td>
+        <td>{{ row.percent }}%</td><td><div class="bar" style="width: {{ row.percent|stringformat:'s' }}%"></div></td></tr>
+  {% empty %}<tr><td colspan="5">No shows in these dates.</td></tr>{% endfor %}
+</table>
+
+<h3>Cancellations and refunds <small>(by cancellation date)</small></h3>
+<div class="scroll"><table>
+  <tr><th>Period</th><th>Cancellations</th><th>Refunds</th></tr>
+  {% for row in cancellations %}
+    <tr><td>{{ row.period|date:"d M Y" }}</td><td>{{ row.cancellations }}</td><td>&#8377;{{ row.refunds|floatformat:"0g" }}</td></tr>
+  {% empty %}<tr><td colspan="3">No cancellations in these dates.</td></tr>{% endfor %}
+</table></div>
+
+<h3>User growth</h3>
+<div class="scroll"><table>
+  <tr><th>Period</th><th>New users</th><th>Total users</th></tr>
+  {% for row in growth %}
+    <tr><td>{{ row.period|date:"d M Y" }}</td><td>{{ row.new_users }}</td><td>{{ row.total_users }}</td></tr>
+  {% empty %}<tr><td colspan="3">No new users in these dates.</td></tr>{% endfor %}
+</table></div>
+{% endif %}

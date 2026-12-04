@@ -5,7 +5,7 @@ from django.db.models import Case, Count, Exists, F, IntegerField, Min, OuterRef
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from .models import Booking, Movie, MovieView, Review, Show
+from .models import BULK_PREFIX, Booking, Movie, MovieView, Review, Show
 
 TIMING_FILTERS = {
     "morning": Q(start_time__hour__gte=6, start_time__hour__lt=12),
@@ -33,6 +33,7 @@ def popularity_subquery():
     """Total seats in confirmed bookings for one movie."""
     totals = (
         Booking.objects.filter(show__movie=OuterRef("pk"), status=Booking.Status.CONFIRMED)
+        .exclude(payment_reference__startswith=BULK_PREFIX)  # generated test data is not popularity
         .order_by()
         .values("show__movie")
         .annotate(total=Sum("seat_count"))
@@ -177,7 +178,7 @@ def trending_movies(limit=4, days=7):
     since = timezone.now() - timedelta(days=days)
     seats = Booking.objects.filter(
         show__movie=OuterRef("pk"), status=Booking.Status.CONFIRMED, created_at__gte=since
-    ).annotate(movie_ref=F("show__movie"))
+    ).exclude(payment_reference__startswith=BULK_PREFIX).annotate(movie_ref=F("show__movie"))
     reviews = Review.objects.filter(movie=OuterRef("pk"), is_hidden=False, created_at__gte=since).annotate(movie_ref=F("movie"))
     views = MovieView.objects.filter(movie=OuterRef("pk"), viewed_at__gte=since).annotate(movie_ref=F("movie"))
     ids = (

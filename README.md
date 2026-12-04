@@ -34,6 +34,27 @@ If Redis was down during a booking: `python manage.py resend_tickets`
 - The PDF is built when needed, so no ticket files are stored.
 - The QR code opens a verification page. It uses SITE_URL, so a phone can only open it on a deployed site.
 
+## Task 6: Admin analytics dashboard
+
+Open `/dashboard/` as a superuser (or a user given the permission **Can view the analytics dashboard**).
+Visitors are sent to the login page; other users get "403 Forbidden".
+
+- Revenue today / this week / month / year, and a daily, weekly, monthly or yearly trend
+- Bookings, tickets, peak booking hours, top movies and theaters, seat occupancy per theater
+- Cancellations, refunds and user growth
+- Date range filter, CSV downloads, and numbers that refresh every 15 seconds
+
+To cancel a booking: Django admin > Bookings > tick it > **Cancel and refund (test mode)**.
+No real money moves.
+
+Test data (all marked `BULK-`, in the past, and ignored by movie popularity):
+
+    python manage.py seed_bulk_bookings --count 120000
+    python manage.py seed_bulk_bookings --delete
+
+On the live site, set the environment variable `BULK_BOOKINGS` to `100000` (or `delete`) and redeploy.
+Speed measurements are in [PERFORMANCE.md](PERFORMANCE.md).
+
 ## Task 3: Movie management, reviews and recommendations
 - Admin (`/admin`): movies, genres, languages, cast members, theaters, screens and show schedules.
 - Movie page: YouTube trailer, several posters, cast, age certificate, duration and description.

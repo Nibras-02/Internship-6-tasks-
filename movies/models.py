@@ -5,6 +5,7 @@ import secrets
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator, URLValidator
 from django.db import models
+from django.utils import timezone
 
 
 class NamedModel(models.Model):
@@ -216,10 +217,15 @@ class Show(models.Model):
         indexes = [
             models.Index(fields=["movie", "start_time"], name="show_movie_time_idx"),
             models.Index(fields=["screen", "start_time"], name="show_screen_time_idx"),
+            models.Index(fields=["start_time"], name="show_time_idx"),
         ]
 
     def __str__(self):
         return f"{self.movie} at {self.screen} ({self.start_time:%d %b %Y})"
+
+
+# payment_reference of generated test bookings (see seed_bulk_bookings).
+BULK_PREFIX = "BULK-"
 
 
 class Booking(models.Model):
@@ -241,6 +247,11 @@ class Booking(models.Model):
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.CONFIRMED)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    # Money. amount is fixed at booking time, so later price changes do not rewrite history.
+    amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    refund_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
     # Ticket details. null=True lets older rows exist before they are filled in.
     reference = models.CharField("booking ID", max_length=20, unique=True, null=True, editable=False)
     verification_token = models.CharField(max_length=64, unique=True, null=True, editable=False)
@@ -258,7 +269,11 @@ class Booking(models.Model):
         indexes = [
             models.Index(fields=["user", "-created_at"], name="booking_user_time_idx"),
             models.Index(fields=["show", "status"], name="booking_show_status_idx"),
+            # Dashboard: date ranges over all bookings and over cancellations.
+            models.Index(fields=["created_at"], name="booking_time_idx"),
+            models.Index(fields=["cancelled_at"], name="booking_cancelled_idx"),
         ]
+        permissions = [("view_dashboard", "Can view the analytics dashboard")]
 
     def __str__(self):
         return f"Booking {self.reference} by {self.user}"
@@ -268,6 +283,13 @@ class Booking(models.Model):
             self.reference = "BK" + secrets.token_hex(5).upper()
         if not self.verification_token:
             self.verification_token = secrets.token_urlsafe(24)
+        if self._state.adding and not self.amount:
+            self.amount = self.show.price * self.seat_count
+        if self.status == self.Status.CANCELLED and not self.cancelled_at:
+            self.cancelled_at = timezone.now()
+            self.refund_amount = self.amount  # test mode: a cancellation is refunded in full
+        elif self.status == self.Status.CONFIRMED:
+            self.cancelled_at, self.refund_amount = None, 0
         super().save(*args, **kwargs)
         if self.status == self.Status.CANCELLED:
             self.seats.all().delete()  # free the seats for other people

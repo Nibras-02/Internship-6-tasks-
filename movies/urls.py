@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import dashboard, views
 
 urlpatterns = [
     path("", views.movie_list, name="movie_list"),
@@ -8,6 +8,8 @@ urlpatterns = [
     path("movies/<int:pk>/", views.movie_detail, name="movie_detail"),
     path("movies/<int:pk>/review/", views.edit_review, name="edit_review"),
     path("reviews/<int:pk>/report/", views.report_review, name="report_review"),
+    path("dashboard/", dashboard.dashboard, name="dashboard"),
+    path("dashboard/export/", dashboard.export_csv, name="export_csv"),
     path("accounts/signup/", views.signup, name="signup"),
     path("shows/<int:show_id>/book/", views.book_show, name="book_show"),
     path("shows/<int:show_id>/seats/", views.seat_status, name="seat_status"),

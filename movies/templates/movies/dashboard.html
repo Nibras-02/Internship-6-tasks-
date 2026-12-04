@@ -1,0 +1,16 @@
+{% extends "movies/base.html" %}
+{% load static %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+  <h2>Analytics dashboard</h2>
+  <form id="range" class="range" method="get">
+    {% for field in form %}<label>{{ field.label }} {{ field }}</label>{% endfor %}
+    <button type="submit">Apply</button>
+  </form>
+  {% if form.errors %}
+    <div class="errors">{% for errors in form.errors.values %}{% for error in errors %}<div>{{ error }}</div>{% endfor %}{% endfor %}</div>
+  {% else %}
+    <div id="dashboard">{% include "movies/partials/dashboard.html" %}</div>
+    <script src="{% static 'movies/dashboard.js' %}"></script>
+  {% endif %}
+{% endblock %}

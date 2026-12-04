@@ -106,14 +106,27 @@ class BookedSeatInline(admin.TabularInline):
 
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
-    list_display = ["reference", "user", "show", "seat_count", "status", "email_status", "created_at"]
+    list_display = ["reference", "user", "show", "seat_count", "amount", "status", "email_status", "created_at"]
+    show_full_result_count = False  # skips a second full count on a large table
     list_filter = ["status", "email_status"]
     search_fields = ["reference", "payment_reference", "user__username"]
     list_select_related = ["user", "show__movie", "show__screen__theater__city"]
     raw_id_fields = ["show"]
-    readonly_fields = ["reference", "email_attempts", "email_sent_at", "email_error"]
+    readonly_fields = ["reference", "amount", "cancelled_at", "refund_amount", "email_attempts", "email_sent_at", "email_error"]
     inlines = [BookedSeatInline]
-    actions = ["resend_ticket"]
+    actions = ["resend_ticket", "cancel_and_refund"]
+
+    def has_add_permission(self, request):
+        return False  # bookings are made on the website, which checks the seats
+
+    @admin.action(description="Cancel and refund (test mode)")
+    def cancel_and_refund(self, request, queryset):
+        count = 0
+        for booking in queryset.filter(status=Booking.Status.CONFIRMED).select_related("show"):
+            booking.status = Booking.Status.CANCELLED
+            booking.save()  # frees the seats and records the refund
+            count += 1
+        self.message_user(request, f"Cancelled and refunded {count} booking(s).")
 
     @admin.action(description="Resend ticket email")
     def resend_ticket(self, request, queryset):

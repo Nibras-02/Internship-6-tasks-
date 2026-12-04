@@ -33,6 +33,7 @@ def create_booking(user, show, seat_labels, email):
                 user=user,
                 show=show,
                 seat_count=len(seats),
+                amount=show.price * len(seats),
                 email=email,
                 email_status=Booking.EmailStatus.PENDING,
                 # Placeholder until a real payment gateway is added in Task 4.

@@ -55,3 +55,9 @@ footer { text-align: center; font-size: .8rem; color: #666; padding: 20px; }
 .badge { background: #e6f4ea; color: #1e7b34; border-radius: 10px; padding: 1px 8px; font-size: .8rem; }
 .hint { color: #666; font-size: .9rem; }
 textarea { font: inherit; padding: 8px; width: 100%; }
+.range { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; background: #fff; padding: 12px; border-radius: 8px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.kpis h3 { margin: 0; }
+.scroll { max-height: 320px; overflow: auto; }
+th.wide { width: 40%; }
+.bar { height: 12px; background: #2457c5; border-radius: 3px; }

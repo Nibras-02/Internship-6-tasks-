@@ -13,6 +13,7 @@
       {% if user.is_authenticated %}
         <span>Hi, {{ user.username }}</span>
         <a href="{% url 'booking_history' %}">My bookings</a>
+        {% if perms.movies.view_dashboard %}<a href="{% url 'dashboard' %}">Dashboard</a>{% endif %}
         <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Log out</button></form>
       {% else %}
         <a href="{% url 'login' %}">Log in</a>
