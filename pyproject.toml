@@ -1,0 +1,21 @@
+# Used by Vercel. Keep the package list the same as requirements.txt.
+[project]
+name = "movie-booking"
+version = "1.0.0"
+requires-python = "~=3.13.0"
+dependencies = [
+    "Django>=5.2,<5.3",
+    "tzdata",
+    "celery[redis]>=5.5,<6",
+    "reportlab>=4,<5",
+    "psycopg[binary]>=3.2,<4",
+]
+
+[tool.vercel]
+entrypoint = "config.wsgi:application"
+
+[[tool.vercel.subscribers]]
+entrypoint = "worker:app"
+
+[tool.vercel.scripts]
+build = "python build.py"

@@ -50,6 +50,14 @@ This creates clearly marked test data (payment reference `DEMO-WATCHED`).
 - Posters are stored as https links, not uploaded files.
 - Not every film on TMDB has a trailer or an Indian certificate; an admin can add them.
 
+## Live deployment (Vercel)
+- `pyproject.toml` tells Vercel the web entry point, the Celery worker (`worker.py`) and the build script.
+- `build.py` runs migrations and `setup_live` on each deployment.
+- Database: PostgreSQL through `DATABASE_URL` (SQLite is still used on a laptop).
+- Background email: Celery through Vercel Queues (a beta Vercel feature).
+- Environment variables to set in Vercel: `SECRET_KEY`, `TMDB_READ_TOKEN`, `EMAIL_HOST_USER`,
+  `EMAIL_HOST_PASSWORD`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `DEMO_PASSWORD`. Never commit their values.
+
 ## Real movie data (TMDB)
 1. Create a free account at themoviedb.org and request a developer API key (non-commercial use).
 2. Put the "API Read Access Token" in `.env` as `TMDB_READ_TOKEN=`.
@@ -103,6 +111,6 @@ Sample shows are in the next 30 days; `python manage.py seed_data --reset` recre
 - Payment is simulated (reference starts with TEST-) until Task 4.
 - Seats are not held while choosing; the 2-minute hold comes in Task 5.
 - Every screen has the same 40-seat layout.
-- Uses SQLite for now.
+- SQLite on a laptop; PostgreSQL on the live site.
 - Title search uses `icontains`, which a normal index does not speed up.
 - Recommendations rank at most 200 candidate movies.
