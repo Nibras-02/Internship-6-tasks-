@@ -4,6 +4,8 @@ import os
 import django
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+# Vercel runs tasks inside an async loop; allow database access in this worker only.
+os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 django.setup()
 
 from config.celery import app  # noqa: E402
