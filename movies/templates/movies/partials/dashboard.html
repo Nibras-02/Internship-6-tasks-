@@ -41,6 +41,7 @@
 </table></div>
 
 <h3>Top movies</h3>
+<div class="table-wrap">
 <table>
   <tr><th>Movie</th><th>Revenue</th><th class="wide"></th><th>Tickets</th></tr>
   {% for row in movies %}
@@ -48,8 +49,10 @@
         <td><div class="bar" style="width: {{ row.bar }}%"></div></td><td>{{ row.tickets }}</td></tr>
   {% empty %}<tr><td colspan="4">No data.</td></tr>{% endfor %}
 </table>
+</div>
 
 <h3>Top theaters</h3>
+<div class="table-wrap">
 <table>
   <tr><th>Theater</th><th>Revenue</th><th class="wide"></th><th>Tickets</th></tr>
   {% for row in theaters %}
@@ -57,8 +60,10 @@
         <td><div class="bar" style="width: {{ row.bar }}%"></div></td><td>{{ row.tickets }}</td></tr>
   {% empty %}<tr><td colspan="4">No data.</td></tr>{% endfor %}
 </table>
+</div>
 
 <h3>Seat occupancy per theater <small>(shows playing in these dates)</small></h3>
+<div class="table-wrap">
 <table>
   <tr><th>Theater</th><th>Shows</th><th>Sold / offered</th><th>Occupancy</th><th class="wide"></th></tr>
   {% for row in occupancy %}
@@ -66,6 +71,7 @@
         <td>{{ row.percent }}%</td><td><div class="bar" style="width: {{ row.percent|stringformat:'s' }}%"></div></td></tr>
   {% empty %}<tr><td colspan="5">No shows in these dates.</td></tr>{% endfor %}
 </table>
+</div>
 
 <h3>Cancellations and refunds <small>(by cancellation date)</small></h3>
 <div class="scroll"><table>

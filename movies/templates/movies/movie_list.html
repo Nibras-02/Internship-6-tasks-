@@ -1,8 +1,60 @@
 {% extends "movies/base.html" %}
 {% load static %}
 {% block content %}
+  <section id="find" class="finder{% if searching %} open{% endif %}" aria-label="Search and sort movies">
+    <form id="filters" method="get" action="{% url 'movie_list' %}"{% if more_open %} class="more"{% endif %}>
+      <div class="searchbar">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <label class="sr-only" for="{{ form.q.id_for_label }}">{{ form.q.label }}</label>
+        {{ form.q }}
+        <button type="button" class="icon" id="close-search" aria-label="Close search">&times;</button>
+      </div>
+      <fieldset class="sorting">
+        <legend>Sort by</legend>
+        {% for value, label in form.sort.field.choices %}
+          <label class="pill"><input type="radio" name="sort" value="{{ value }}"{% if sort == value %} checked{% endif %}><span>{{ label }}</span></label>
+        {% endfor %}
+      </fieldset>
+      <div class="actions">
+        <button type="button" id="more-filters" class="button ghost small" aria-expanded="{% if more_open %}true{% else %}false{% endif %}">{% if more_open %}Fewer filters{% else %}More filters{% endif %}</button>
+        <button type="submit" id="apply" class="button small">Apply</button>
+        <a href="{% url 'movie_list' %}">Clear all</a>
+      </div>
+      <div class="advanced">
+        <fieldset>
+          <legend>Movie</legend>
+          {% for field in form %}{% if field.name == "genre" or field.name == "language" or field.name == "min_rating" or field.name == "released_from" or field.name == "released_to" %}
+            <label>{{ field.label }}{{ field }}</label>
+          {% endif %}{% endfor %}
+        </fieldset>
+        <fieldset>
+          <legend>Showtime</legend>
+          {% for field in form %}{% if field.name == "city" or field.name == "theater" or field.name == "show_date" or field.name == "timing" %}
+            <label>{{ field.label }}{{ field }}</label>
+          {% endif %}{% endfor %}
+        </fieldset>
+      </div>
+    </form>
+  </section>
+
+  {% if featured %}
+    <section class="hero{% if not featured.backdrop_url %} plain{% endif %}" aria-label="Featured movie">
+      {% if featured.backdrop_url %}<img class="hero-picture" src="{{ featured.backdrop_url }}" alt="">{% endif %}
+      <div class="hero-text">
+        <p class="eyebrow">{% if picked_for_you %}Picked for you{% else %}Featured now{% endif %}</p>
+        <h1>{{ featured.title }}</h1>
+        <p class="meta">{{ featured.language }}{% for genre in featured.genres.all|slice:":3" %} &middot; {{ genre }}{% endfor %}{% if featured.duration_minutes %} &middot; {{ featured.duration_minutes }} min{% endif %}{% if featured.certificate %} &middot; {{ featured.certificate }}{% endif %} &middot; {{ featured.display_rating }}/10</p>
+        <p class="summary">{{ featured.description|truncatewords:28 }}</p>
+        <p class="buttons">
+          <a class="button light big" href="{% url 'movie_detail' featured.pk %}#shows">Book tickets</a>
+          <a class="button grey big" href="{% url 'movie_detail' featured.pk %}">More info</a>
+        </p>
+      </div>
+    </section>
+  {% endif %}
+
   {% if recommended %}
-    <section>
+    <section class="recommended">
       <h2>Recommended for You</h2>
       <div class="grid">
         {% for movie in recommended %}{% include "movies/partials/card.html" %}{% endfor %}
@@ -10,23 +62,20 @@
     </section>
   {% endif %}
 
-  <h2>Find a movie</h2>
-  <form id="filters" method="get" action="{% url 'movie_list' %}">
-    {% for field in form %}
-      <label>{{ field.label }}{{ field }}</label>
+  <h2 id="all">All movies</h2>
+  <nav class="chips" aria-label="Genres">
+    <a href="?#find" data-genre=""{% if not selected_genre %} class="active" aria-current="true"{% endif %}>All</a>
+    {% for id, name in genres %}
+      <a href="?genre={{ id }}#find" data-genre="{{ id }}"{% if selected_genre.pk == id %} class="active" aria-current="true"{% endif %}>{{ name }}</a>
     {% endfor %}
-    <div class="actions">
-      <button type="submit">Apply</button>
-      <a href="{% url 'movie_list' %}">Clear</a>
-    </div>
-  </form>
+  </nav>
 
   <section id="results" aria-live="polite">
     {% include "movies/partials/results.html" %}
   </section>
 
   {% if trending %}
-    <section>
+    <section id="trending">
       <h2>Trending now</h2>
       <div class="grid">
         {% for movie in trending %}{% include "movies/partials/card.html" %}{% endfor %}
@@ -34,7 +83,7 @@
     </section>
   {% endif %}
   {% if recent %}
-    <section>
+    <section id="new">
       <h2>Recently released</h2>
       <div class="grid">
         {% for movie in recent %}{% include "movies/partials/card.html" %}{% endfor %}

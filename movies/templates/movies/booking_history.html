@@ -2,7 +2,7 @@
 {% block title %}My bookings{% endblock %}
 {% block content %}
   <h2>My bookings</h2>
-  <table>
+  <div class="table-wrap"><table>
     <tr><th>Booking ID</th><th>Movie</th><th>Show</th><th>Seats</th><th>Status</th><th>Email</th><th>Ticket</th></tr>
     {% for booking in page %}
       <tr>
@@ -21,7 +21,7 @@
     {% empty %}
       <tr><td colspan="7">No bookings yet.</td></tr>
     {% endfor %}
-  </table>
+  </table></div>
   {% if page.paginator.num_pages > 1 %}
     <nav class="pages">
       {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">&laquo; Previous</a>{% endif %}

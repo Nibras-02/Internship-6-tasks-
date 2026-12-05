@@ -93,6 +93,7 @@ class Movie(models.Model):
     # Filled in for movies imported from TMDB.
     tmdb_id = models.PositiveIntegerField(unique=True, null=True, blank=True)
     poster_url = models.URLField(blank=True)
+    backdrop_url = models.URLField("wide picture", blank=True, help_text="Shown in the large banner.")
     duration_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
     tmdb_popularity = models.FloatField(default=0)
     is_active = models.BooleanField("shown on the site", default=True, db_index=True)

@@ -2,6 +2,7 @@
 {% block title %}{{ movie.title }}{% endblock %}
 {% block content %}
   <p><a href="{% url 'movie_list' %}">&laquo; All movies</a></p>
+  {% if movie.backdrop_url %}<img class="banner" src="{{ movie.backdrop_url }}" alt="">{% endif %}
   <div class="detail">
     {% if movie.poster_url %}<img class="detail-poster" src="{{ movie.poster_url }}" alt="Poster of {{ movie.title }}">{% endif %}
     <div>
@@ -50,8 +51,8 @@
     </div>
   {% endif %}
 
-  <h3>Upcoming shows</h3>
-  <table>
+  <h3 id="shows">Upcoming shows</h3>
+  <div class="table-wrap"><table>
     <tr><th>Date and time</th><th>Theater</th><th>Screen</th><th>Price</th><th></th></tr>
     {% for show in shows %}
       <tr>
@@ -59,12 +60,12 @@
         <td>{{ show.screen.theater }}</td>
         <td>{{ show.screen.name }}</td>
         <td>&#8377;{{ show.price|floatformat:0 }}</td>
-        <td><a href="{% url 'book_show' show.pk %}">Book</a></td>
+        <td><a class="button small" href="{% url 'book_show' show.pk %}">Book</a></td>
       </tr>
     {% empty %}
       <tr><td colspan="5">No upcoming shows.</td></tr>
     {% endfor %}
-  </table>
+  </table></div>
 
   <h3 id="reviews">Reviews</h3>
   {% if can_review %}

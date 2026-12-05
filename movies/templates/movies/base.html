@@ -1,25 +1,49 @@
 {% load static %}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Movie Booking{% endblock %}</title>
+  <title>{% block title %}{{ SITE_NAME }}{% endblock %}</title>
+  <script>
+    // Apply the saved theme before the page is drawn, so it does not flash.
+    document.documentElement.classList.add("js");
+    try { if (localStorage.getItem("theme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}
+  </script>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&amp;family=Inter:wght@400;500;600;700&amp;display=swap">
   <link rel="stylesheet" href="{% static 'movies/style.css' %}">
 </head>
 <body>
-  <header>
-    <a class="brand" href="{% url 'movie_list' %}">Movie Booking</a>
-    <nav>
+  <header class="topbar">
+    <a class="brand" href="{% url 'movie_list' %}">{{ SITE_NAME }}</a>
+    {% with page=request.resolver_match.url_name %}
+    <nav class="menu" aria-label="Main">
+      <a href="{% url 'movie_list' %}"{% if page == "movie_list" %} class="active" aria-current="page"{% endif %}>Home</a>
+      <a href="{% url 'movie_list' %}#find">Movies</a>
+      <a href="{% url 'movie_list' %}#trending">Trending</a>
+      <a href="{% url 'movie_list' %}#new">New releases</a>
       {% if user.is_authenticated %}
-        <span>Hi, {{ user.username }}</span>
-        <a href="{% url 'booking_history' %}">My bookings</a>
-        {% if perms.movies.view_dashboard %}<a href="{% url 'dashboard' %}">Dashboard</a>{% endif %}
-        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Log out</button></form>
-      {% else %}
-        <a href="{% url 'login' %}">Log in</a>
-        <a href="{% url 'signup' %}">Sign up</a>
+        <a href="{% url 'booking_history' %}"{% if page == "booking_history" %} class="active" aria-current="page"{% endif %}>My bookings</a>
+        {% if perms.movies.view_dashboard %}<a href="{% url 'dashboard' %}"{% if page == "dashboard" %} class="active" aria-current="page"{% endif %}>Dashboard</a>{% endif %}
       {% endif %}
     </nav>
+    {% endwith %}
+    <div class="tools">
+      <a class="icon" href="{% url 'movie_list' %}#find" aria-label="Search movies">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      </a>
+      <button type="button" class="icon" id="theme-toggle" aria-label="Switch between dark and light mode">
+        <svg class="sun" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>
+        <svg class="moon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+      </button>
+      {% if user.is_authenticated %}
+        <span class="hello">Hi, {{ user.username }}</span>
+        <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="button ghost">Log out</button></form>
+      {% else %}
+        <a class="button ghost" href="{% url 'signup' %}">Sign up</a>
+        <a class="button light" href="{% url 'login' %}">Log in</a>
+      {% endif %}
+    </div>
   </header>
   <main>
     {% for message in messages %}<p class="notice">{{ message }}</p>{% endfor %}
@@ -28,5 +52,6 @@
     This product uses the TMDB API but is not endorsed or certified by TMDB.
     <a href="{% url 'about' %}">Credits</a>
   </footer>
+  <script src="{% static 'movies/ui.js' %}"></script>
 </body>
 </html>

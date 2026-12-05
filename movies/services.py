@@ -198,3 +198,24 @@ def recently_released(limit=4, days=60):
     today = timezone.localdate()
     movies = Movie.objects.filter(is_active=True, release_date__lte=today, release_date__gte=today - timedelta(days=days))
     return list(with_card_data(movies).order_by("-release_date", "-tmdb_popularity", "pk")[:limit])
+
+
+def featured_movie(recommended):
+    """The movie for the large banner: prefer one that has a wide picture."""
+    for movie in recommended:
+        if movie.backdrop_url:
+            return movie, True
+    showing = with_card_data(
+        Movie.objects.filter(Exists(matching_shows({}).filter(movie=OuterRef("pk"))), is_active=True)
+    ).order_by("-tmdb_popularity", "-rating", "pk")
+    return showing.exclude(backdrop_url="").first() or showing.first(), False
+
+
+def popular_genres(limit=8):
+    """(id, name) of the genres with the most movies, for the quick filter buttons."""
+    return list(
+        Movie.genres.through.objects.filter(movie__is_active=True)
+        .values_list("genre_id", "genre__name")
+        .annotate(total=Count("id"))
+        .order_by("-total", "genre__name")[:limit]
+    )

@@ -19,7 +19,7 @@
     </form>
     <form method="post" action="{% url 'release_hold' show.pk %}">
       {% csrf_token %}
-      <button type="submit">Cancel and release seats</button>
+      <button type="submit" class="button ghost">Cancel and release seats</button>
     </form>
   </div>
   <script src="{% static 'movies/seats.js' %}"></script>

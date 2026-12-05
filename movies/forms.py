@@ -27,7 +27,10 @@ class DateInput(forms.DateInput):
 
 
 class MovieFilterForm(forms.Form):
-    q = forms.CharField(label="Search title", required=False, max_length=200)
+    q = forms.CharField(
+        label="Search title", required=False, max_length=200,
+        widget=forms.TextInput(attrs={"placeholder": "Search movies by title", "autocomplete": "off"}),
+    )
     genre = forms.ModelChoiceField(Genre.objects.all(), required=False, empty_label="All genres")
     language = forms.ModelChoiceField(Language.objects.all(), required=False, empty_label="All languages")
     city = forms.ModelChoiceField(City.objects.all(), required=False, empty_label="All cities")

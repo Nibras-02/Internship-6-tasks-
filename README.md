@@ -1,5 +1,11 @@
 # Movie Booking (Django)
 
+## Design
+
+The site is called **CineVerse** (change `SITE_NAME` in `config/settings.py`).
+It has a dark and a light theme (button in the top bar, remembered in the browser) and works on phones.
+Banner pictures come from TMDB: `python manage.py add_backdrops` adds them to movies imported earlier.
+
 ## Task 1: Movie discovery
 Title search; filters for genre, language, city, theater, release date, rating, show date and timing;
 sorting by popularity, newest, rating and price; live match count; pagination; "Recommended for You".

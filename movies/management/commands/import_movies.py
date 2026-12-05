@@ -57,7 +57,9 @@ def save_extras(movie, details):
     movie.trailer_youtube_id = movie.trailer_youtube_id or pick_trailer(details)
     movie.certificate = movie.certificate or pick_certificate(details)
     movie.duration_minutes = movie.duration_minutes or details.get("runtime") or None
-    movie.save(update_fields=["trailer_youtube_id", "certificate", "duration_minutes"])
+    if not movie.backdrop_url and details.get("backdrop_path"):
+        movie.backdrop_url = tmdb.BACKDROP_URL + details["backdrop_path"]
+    movie.save(update_fields=["trailer_youtube_id", "certificate", "duration_minutes", "backdrop_url"])
 
     if not movie.cast.exists():
         for order, person in enumerate(details.get("credits", {}).get("cast", [])[:CAST_PER_MOVIE]):

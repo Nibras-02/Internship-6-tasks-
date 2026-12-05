@@ -21,6 +21,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         self.add_theaters()
         self.add_movies()
+        self.add_backdrops()
         self.add_admin()
         self.add_demo_viewer()
         self.add_test_bookings()
@@ -52,6 +53,12 @@ class Command(BaseCommand):
             call_command("import_movies", stdout=self.stdout)
         except CommandError as error:  # the site should still deploy if TMDB is unreachable
             self.stderr.write(f"Movies were not imported: {error}")
+
+    def add_backdrops(self):
+        try:
+            call_command("add_backdrops", stdout=self.stdout, stderr=self.stderr)
+        except CommandError as error:  # the site should still deploy if TMDB is unreachable
+            self.stderr.write(f"Banner pictures were not added: {error}")
 
     def add_admin(self):
         username, password = os.environ.get("ADMIN_USERNAME"), os.environ.get("ADMIN_PASSWORD")

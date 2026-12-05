@@ -16,6 +16,8 @@ from .models import Booking, Movie, MovieView, Review, ReviewReport, Show
 from .reviews import has_watched, watched_bookings
 from .seats import MAX_SEATS, SEAT_ROWS, BookingError, current_hold, hold_seats, release_seats, seat_states
 from .services import (
+    featured_movie,
+    popular_genres,
     matching_shows,
     recently_released,
     recommend_movies,
@@ -46,6 +48,16 @@ def movie_list(request):
     context["recommended"] = recommend_movies(request.user)
     context["trending"] = trending_movies()
     context["recent"] = recently_released()
+    context["genres"] = [(pk, name) for pk, name, _ in popular_genres()]
+    context["selected_genre"] = form.cleaned_data.get("genre")
+    # The banner is only for the front page, not for search results or later pages.
+    context["searching"] = any(request.GET.values())  # keep the search panel open
+    context["more_open"] = any(
+        value for key, value in request.GET.items() if key not in ("q", "sort", "page")
+    )
+    context["sort"] = request.GET.get("sort") or "popularity"
+    if not context["searching"]:
+        context["featured"], context["picked_for_you"] = featured_movie(context["recommended"])
     return render(request, "movies/movie_list.html", context)
 
 
