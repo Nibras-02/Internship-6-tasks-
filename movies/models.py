@@ -342,3 +342,45 @@ class MovieView(models.Model):
 
     def __str__(self):
         return f"{self.user} viewed {self.movie}"
+
+
+class Payment(models.Model):
+    """One attempt to pay for held seats through Razorpay (test mode).
+
+    A Booking is created only after the payment is verified on the server.
+    """
+
+    class Status(models.TextChoices):
+        CREATED = "created", "Waiting for payment"
+        PAID = "paid", "Paid"
+        FAILED = "failed", "Failed"
+        CANCELLED = "cancelled", "Cancelled"
+        EXPIRED = "expired", "Expired"
+        REFUNDED = "refunded", "Refunded"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="payments")
+    show = models.ForeignKey(Show, on_delete=models.CASCADE, related_name="payments")
+    seats = models.JSONField(default=list)  # e.g. ["A1", "A2"]
+    email = models.EmailField(blank=True)  # where the ticket goes after payment
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    currency = models.CharField(max_length=3, default="inr")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.CREATED, db_index=True)
+
+    # Razorpay's IDs. unique=True means the database itself refuses a second row with the same ID.
+    order_id = models.CharField("order ID", max_length=255, unique=True, null=True, blank=True)  # order_...
+    transaction_id = models.CharField("transaction ID", max_length=255, unique=True, null=True, blank=True)  # pay_...
+
+    # At most one booking per payment, so a repeated webhook cannot create a second one.
+    booking = models.OneToOneField(
+        Booking, on_delete=models.SET_NULL, null=True, blank=True, related_name="payment"
+    )
+    failure_reason = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Payment {self.pk} ({self.status}) - {self.amount} {self.currency.upper()}"

@@ -1,0 +1,2 @@
+{% comment %}Coloured label for a payment status. Pass the payment as "payment".{% endcomment %}
+<span class="badge" style="{% if payment.status == 'paid' %}{% elif payment.status == 'created' %}background: var(--warn-bg); color: var(--warn);{% else %}background: var(--bad-bg); color: var(--bad);{% endif %}">{{ payment.get_status_display }}</span>

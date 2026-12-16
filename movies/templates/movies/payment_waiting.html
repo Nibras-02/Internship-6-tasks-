@@ -1,0 +1,23 @@
+{% extends "movies/base.html" %}
+{% block title %}Checking your payment  {% if keep_refreshing %}
+    <script>setTimeout(function () { location.href = "{% url 'payment_success' payment.pk %}?tries={{ tries }}"; }, 4000);</script>
+  {% endif %}
+{% endblock %}
+{% block content %}
+  <h2>Checking your payment&hellip;</h2>
+  <div class="auth booking">
+    <p>We are asking Razorpay if your payment for <strong>{{ payment.show.movie.title }}</strong>
+      (seats {{ payment.seats|join:", " }}) went through. Your booking is created only after Razorpay confirms it.</p>
+    {% if keep_refreshing %}
+      <p>This page checks again every few seconds. Please do not pay twice.</p>
+    {% else %}
+      <p>Razorpay has not confirmed it yet. Please look at <a href="{% url 'profile' %}">My profile</a> in a minute.
+        If you paid, the booking will appear there.</p>
+    {% endif %}
+    <p><a class="button" href="{% url 'payment_success' payment.pk %}">Check again</a>
+      <a class="button ghost" href="{% url 'profile' %}">My profile</a></p>
+  </div>
+  {% if keep_refreshing %}
+    <script>setTimeout(function () { location.href = "{% url 'payment_success' payment.pk %}?tries={{ tries }}"; }, 4000);</script>
+  {% endif %}
+{% endblock %}

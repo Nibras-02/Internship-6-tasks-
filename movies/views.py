@@ -10,9 +10,10 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from .booking import confirm_hold
+from . import razorpay_gateway as gateway
 from .forms import CheckoutForm, MovieFilterForm, ReportForm, ReviewForm, SeatForm, SignupForm
-from .models import Booking, Movie, MovieView, Review, ReviewReport, Show
+from .models import Booking, Movie, MovieView, Payment, Review, ReviewReport, Show
+from .payments import end_payment, start_payment
 from .reviews import has_watched, watched_bookings
 from .seats import MAX_SEATS, SEAT_ROWS, BookingError, current_hold, hold_seats, release_seats, seat_states
 from .services import (
@@ -179,21 +180,24 @@ def seat_status(request, show_id):
 @never_cache
 @login_required
 def checkout(request, show_id):
-    """Step 2: review the held seats and confirm before the time runs out."""
+    """Step 2: review the held seats, then pay in the Razorpay window."""
     show = bookable_show(show_id)
     form = CheckoutForm(request.POST or None, initial={"email": request.user.email})
     if request.method == "POST" and form.is_valid():
+        # Nothing is booked here. We save a Payment and ask Razorpay for an order, then show the
+        # payment window. The booking is created only after the payment is verified (payment_views.py).
         try:
-            booking = confirm_hold(request.user, show, form.cleaned_data["email"])
+            payment, _ = start_payment(request.user, show, form.cleaned_data["email"])
         except BookingError as error:
             messages.error(request, str(error))
             return redirect("book_show", show_id=show.pk)
-        messages.success(
-            request,
-            f"Booking {booking.reference} confirmed. Your ticket will be emailed to {booking.email}. "
-            "You can also download it below.",
-        )
-        return redirect("booking_history")
+        try:
+            gateway.create_order(payment)
+        except (gateway.PaymentConfigError, gateway.GatewayError) as error:
+            end_payment(payment.pk, Payment.Status.FAILED, str(error))  # also releases the seats
+            messages.error(request, f"{error} Your seats were released, so please choose them again.")
+            return redirect("book_show", show_id=show.pk)
+        return redirect("payment_pay", payment_id=payment.pk)
 
     seats, seconds_left = current_hold(request.user, show)
     if not seats:

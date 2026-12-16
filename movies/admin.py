@@ -5,7 +5,7 @@ from django.db.models import Count, Q
 from .booking import queue_ticket_email
 from .models import (
     BookedSeat, Booking, CastMember, City, Genre, Language, Movie, MovieCast, MoviePoster,
-    MovieView, Review, ReviewReport, SeatHold, Screen, Show, Theater,
+    MovieView, Payment, Review, ReviewReport, SeatHold, Screen, Show, Theater,
 )
 from .reviews import update_rating
 from .youtube import video_id
@@ -212,3 +212,20 @@ class ReviewReportAdmin(admin.ModelAdmin):
     @admin.action(description="Dismiss: the review is fine")
     def dismiss(self, request, queryset):
         queryset.update(resolved=True)
+
+
+@admin.register(Payment)
+class PaymentAdmin(admin.ModelAdmin):
+    """A read-only record of every payment attempt. Money history must not be edited by hand."""
+
+    list_display = ["pk", "user", "show", "amount", "currency", "status", "transaction_id", "created_at"]
+    list_filter = ["status", "currency"]
+    search_fields = ["order_id", "transaction_id", "user__username", "email"]
+    list_select_related = ["user", "show__movie"]
+    show_full_result_count = False
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

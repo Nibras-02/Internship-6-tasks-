@@ -10,6 +10,7 @@ dependencies = [
     "reportlab>=4,<5",
     "psycopg[binary]>=3.2,<4",
     "anyio>=4,<5",
+    "razorpay>=2.0,<3",
 ]
 
 [tool.vercel]

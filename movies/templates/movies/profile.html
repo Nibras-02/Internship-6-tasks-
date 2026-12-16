@@ -1,0 +1,70 @@
+{% extends "movies/base.html" %}
+{% block title %}My profile{% endblock %}
+{% block content %}
+  <h2>My profile: {{ user.username }}</h2>
+  <p>{{ user.email }}</p>
+
+  <h2>Payment history</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Date</th><th>Movie</th><th>Seats</th><th>Amount</th><th>Status</th><th>Order ID</th><th>Transaction ID</th><th>Booking</th><th></th></tr>
+    {% for payment in payments %}
+      <tr>
+        <td>{{ payment.created_at|date:"d M Y, h:i A" }}</td>
+        <td>{{ payment.show.movie.title }}<br><small>{{ payment.show.start_time|date:"d M Y, h:i A" }}</small></td>
+        <td>{{ payment.seats|join:", " }}</td>
+        <td>{{ payment.amount|floatformat:2 }} {{ payment.currency|upper }}</td>
+        <td>{% include "movies/partials/payment_status.html" %}
+          {% if payment.failure_reason and payment.status != "paid" %}<br><small>{{ payment.failure_reason }}</small>{% endif %}</td>
+        <td><small>{{ payment.order_id|default:"-" }}</small></td>
+        <td><small>{{ payment.transaction_id|default:"-" }}</small></td>
+        <td>{% if payment.booking %}{{ payment.booking.reference }}{% else %}-{% endif %}</td>
+        <td>
+          {% if payment.status == "created" %}
+            <a class="button small" href="{% url 'payment_pay' payment.pk %}">Pay now</a>
+            <form method="post" action="{% url 'payment_cancel' payment.pk %}">{% csrf_token %}
+              <button type="submit" class="button small ghost">Cancel</button></form>
+          {% endif %}
+          {% if payment.status in retryable %}
+            <form method="post" action="{% url 'payment_retry' payment.pk %}">{% csrf_token %}
+              <button type="submit" class="button small">Retry</button></form>
+          {% endif %}
+        </td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="9">No payments yet.</td></tr>
+    {% endfor %}
+  </table></div>
+  {% if payments.paginator.num_pages > 1 %}
+    <nav class="pages">
+      {% if payments.has_previous %}<a href="?ppage={{ payments.previous_page_number }}&bpage={{ bookings.number }}">&laquo; Previous</a>{% endif %}
+      <span>Page {{ payments.number }} of {{ payments.paginator.num_pages }}</span>
+      {% if payments.has_next %}<a href="?ppage={{ payments.next_page_number }}&bpage={{ bookings.number }}">Next &raquo;</a>{% endif %}
+    </nav>
+  {% endif %}
+
+  <h2>Booking history</h2>
+  <div class="table-wrap"><table>
+    <tr><th>Booking ID</th><th>Movie</th><th>Show</th><th>Seats</th><th>Amount</th><th>Status</th><th>Transaction ID</th><th>Ticket</th></tr>
+    {% for booking in bookings %}
+      <tr>
+        <td>{{ booking.reference }}</td>
+        <td>{{ booking.show.movie.title }}</td>
+        <td>{{ booking.show.start_time|date:"d M Y, h:i A" }}<br>{{ booking.show.screen }}</td>
+        <td>{% for seat in booking.seats.all %}{{ seat.label }}{% if not forloop.last %}, {% endif %}{% empty %}{{ booking.seat_count }} (not assigned){% endfor %}</td>
+        <td>{{ booking.amount|floatformat:2 }}</td>
+        <td>{{ booking.get_status_display }}</td>
+        <td><small>{{ booking.payment_reference|default:"-" }}</small></td>
+        <td>{% if booking.status == "confirmed" and booking.seats.all %}<a href="{% url 'download_ticket' booking.reference %}">Download PDF</a>{% else %}-{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="8">No bookings yet.</td></tr>
+    {% endfor %}
+  </table></div>
+  {% if bookings.paginator.num_pages > 1 %}
+    <nav class="pages">
+      {% if bookings.has_previous %}<a href="?bpage={{ bookings.previous_page_number }}&ppage={{ payments.number }}">&laquo; Previous</a>{% endif %}
+      <span>Page {{ bookings.number }} of {{ bookings.paginator.num_pages }}</span>
+      {% if bookings.has_next %}<a href="?bpage={{ bookings.next_page_number }}&ppage={{ payments.number }}">Next &raquo;</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}

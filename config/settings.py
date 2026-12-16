@@ -84,6 +84,19 @@ SITE_NAME = "CineVerse"
 # How long chosen seats are kept for one user before they are released.
 SEAT_HOLD_SECONDS = 120
 
+# Task 4: Razorpay payments, TEST MODE only. The keys come from .env (laptop) or Vercel
+# environment variables (live site). They are never written in the code or in GitHub.
+RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "").strip()  # starts with rzp_test_ (public)
+RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()  # SECRET, server only
+RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip()  # you choose it
+PAYMENT_CURRENCY = "inr"
+
+# If nobody has paid after this long, the payment is treated as abandoned and its seats go free.
+PAYMENT_WINDOW_SECONDS = 30 * 60
+# While the user pays, their seats are held a few minutes longer than that window,
+# so a payment finished in the last second still finds its seats.
+PAYMENT_HOLD_SECONDS = 35 * 60
+
 # Online: PostgreSQL from DATABASE_URL. On your laptop: a SQLite file.
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 if DATABASE_URL:

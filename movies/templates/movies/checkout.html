@@ -14,8 +14,11 @@
       {% csrf_token %}
       {% if form.errors %}<div class="errors">{{ form.email.errors|join:" " }}</div>{% endif %}
       <p>{{ form.email.label }}: {{ form.email }}</p>
-      <p><small>Test mode: no money is taken. Online payment comes later.</small></p>
-      <button type="submit">Confirm booking</button>
+      <p><small>Test mode: no real money is taken. In Razorpay's window choose <strong>Card</strong> and use
+        the test card <code>4718 6091 0820 4366</code>, any future expiry and any CVV. On the OTP page, a
+        random OTP of 4 to 10 digits makes the payment succeed; fewer than 4 digits makes it fail.
+        Please do not scan the UPI QR code with a real UPI app. Your seats stay held while you pay.</small></p>
+      <button type="submit">Pay &#8377;{{ total|floatformat:0 }} with Razorpay</button>
     </form>
     <form method="post" action="{% url 'release_hold' show.pk %}">
       {% csrf_token %}

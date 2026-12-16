@@ -6,12 +6,13 @@ from unittest import mock
 from django.contrib.auth.models import User
 from django.core import mail
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from .booking import BookingError, create_booking
-from .models import BookedSeat, Booking, City, Genre, Language, Movie, Screen, Show, Theater
+from .models import BookedSeat, Booking, City, Genre, Language, Movie, Payment, Screen, Show, Theater
+from .payments import confirm_payment
 from .tasks import send_ticket_email
 from .tickets import build_ticket_pdf, ticket_details, verification_url
 
@@ -150,7 +151,15 @@ class TicketTests(TestCase):
         self.assertContains(self.client.post(url, {}), "Choose at least one seat")
         checkout = reverse("checkout", args=[self.show.pk])
         self.assertRedirects(self.client.post(url, {"seats": ["D1", "D2"]}), checkout)
+        # Paying now goes through Razorpay (faked here). The seats are booked only after the
+        # payment is confirmed. The full flow is tested in test_razorpay.py.
+        with override_settings(RAZORPAY_KEY_ID="rzp_test_unit", RAZORPAY_KEY_SECRET="unit_secret"), mock.patch(
+            "razorpay.Client.request", return_value={"id": "order_web_1"}
+        ):
+            response = self.client.post(checkout, {"email": "buyer@example.com"})
+        payment = Payment.objects.get()
+        self.assertRedirects(response, reverse("payment_pay", args=[payment.pk]))
+        self.assertFalse(Booking.objects.exists())
         with mock.patch(QUEUE):
-            response = self.client.post(checkout, {"email": "buyer@example.com"}, follow=True)
-        self.assertContains(response, "confirmed")
+            confirm_payment(payment.pk, "pay_web", refund=mock.Mock())
         self.assertContains(self.client.get(url), "seat booked")

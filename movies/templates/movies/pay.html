@@ -1,0 +1,79 @@
+{% extends "movies/base.html" %}
+{% block title %}Pay for your seats{% endblock %}
+{% block content %}
+  <h2>Pay: {{ payment.show.movie.title }}</h2>
+  <div class="auth booking">
+    <p>{{ payment.show.screen }}<br>{{ payment.show.start_time|date:"D d M, h:i A" }}</p>
+    <p>Seats: <strong>{{ payment.seats|join:", " }}</strong><br>
+      Total: <strong>&#8377;{{ payment.amount|floatformat:0 }}</strong></p>
+    <p><small>Test mode, no real money: choose <strong>Card</strong>, number <code>4718 6091 0820 4366</code>,
+      any future expiry, any CVV. On the OTP page use 4 to 10 digits to succeed, or fewer than 4 to fail.
+      Please do not scan the UPI QR code with a real UPI app.</small></p>
+    <p id="pay-note" role="status">Razorpay's payment window opens now. Your seats stay held while you pay.</p>
+    <p><button type="button" id="pay-button" class="button big">Pay &#8377;{{ payment.amount|floatformat:0 }} with Razorpay</button></p>
+    <form method="post" action="{% url 'payment_cancel' payment.pk %}">
+      {% csrf_token %}
+      <button type="submit" class="button ghost">Cancel payment and release seats</button>
+    </form>
+  </div>
+
+  {# The browser hands these three values back to OUR server, which checks them. #}
+  <form id="verify-form" method="post" action="{% url 'payment_verify' payment.pk %}">
+    {% csrf_token %}
+    <input type="hidden" name="razorpay_payment_id" id="rzp-payment-id">
+    <input type="hidden" name="razorpay_order_id" id="rzp-order-id">
+    <input type="hidden" name="razorpay_signature" id="rzp-signature">
+  </form>
+
+  {{ checkout|json_script:"checkout-options" }}
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+  <script>
+    (function () {
+      var note = document.getElementById("pay-note");
+      var options = JSON.parse(document.getElementById("checkout-options").textContent);
+      // Called by Razorpay's window after a successful payment.
+      options.handler = function (response) {
+        document.getElementById("rzp-payment-id").value = response.razorpay_payment_id;
+        document.getElementById("rzp-order-id").value = response.razorpay_order_id;
+        document.getElementById("rzp-signature").value = response.razorpay_signature;
+        note.textContent = "Checking your payment...";
+        document.getElementById("verify-form").submit();
+      };
+      // Tell OUR server to look at this payment. It asks Razorpay itself before it changes anything.
+      function askServer(reason) {
+        var token = document.querySelector("#verify-form [name=csrfmiddlewaretoken]").value;
+        return fetch("{% url 'payment_failed' payment.pk %}", {
+          method: "POST", credentials: "same-origin", headers: { "X-CSRFToken": token },
+          body: new URLSearchParams(reason ? { reason: reason } : {})
+        }).then(function (r) { return r.json(); }).then(function (data) {
+          if (data.status === "failed") {
+            note.textContent = (reason ? "Payment failed: " + reason + ". " : "The payment failed. ") +
+              "Your seats were released. Use Retry in Profile & payments.";
+          } else if (data.status === "paid") {
+            window.location.href = "{% url 'payment_success' payment.pk %}";
+          }
+          return data;
+        });
+      }
+      options.modal = {
+        ondismiss: function () {
+          note.textContent = "The payment window was closed. Press Pay to try again, or cancel to release your seats.";
+          askServer(null).catch(function () {});  // if an attempt failed, the server finds out now
+        }
+      };
+      if (typeof Razorpay === "undefined") {
+        note.textContent = "Razorpay's payment window could not be loaded. Check your internet and reload this page.";
+        return;
+      }
+      var rzp = new Razorpay(options);
+      // textContent (not innerHTML) so nothing from Razorpay can inject HTML into the page.
+      rzp.on("payment.failed", function (response) {
+        var reason = response.error.description;
+        note.textContent = "Payment failed: " + reason + ". Checking with the server...";
+        askServer(reason).catch(function () { note.textContent = "Payment failed: " + reason + ". You can try again."; });
+      });
+      document.getElementById("pay-button").addEventListener("click", function () { rzp.open(); });
+      rzp.open();
+    })();
+  </script>
+{% endblock %}

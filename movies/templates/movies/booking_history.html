@@ -3,7 +3,7 @@
 {% block content %}
   <h2>My bookings</h2>
   <div class="table-wrap"><table>
-    <tr><th>Booking ID</th><th>Movie</th><th>Show</th><th>Seats</th><th>Status</th><th>Email</th><th>Ticket</th></tr>
+    <tr><th>Booking ID</th><th>Movie</th><th>Show</th><th>Seats</th><th>Status</th><th>Email</th><th>Transaction ID</th><th>Ticket</th></tr>
     {% for booking in page %}
       <tr>
         <td>{{ booking.reference }}</td>
@@ -12,6 +12,7 @@
         <td>{% for seat in booking.seats.all %}{{ seat.label }}{% if not forloop.last %}, {% endif %}{% empty %}{{ booking.seat_count }} (not assigned){% endfor %}</td>
         <td>{{ booking.get_status_display }}</td>
         <td>{{ booking.get_email_status_display }}</td>
+        <td><small>{{ booking.payment_reference|default:"-" }}</small></td>
         <td>
           {% if booking.status == "confirmed" and booking.seats.all %}
             <a href="{% url 'download_ticket' booking.reference %}">Download PDF</a>
@@ -19,7 +20,7 @@
         </td>
       </tr>
     {% empty %}
-      <tr><td colspan="7">No bookings yet.</td></tr>
+      <tr><td colspan="8">No bookings yet.</td></tr>
     {% endfor %}
   </table></div>
   {% if page.paginator.num_pages > 1 %}

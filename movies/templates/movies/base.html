@@ -24,6 +24,7 @@
       <a href="{% url 'movie_list' %}#new">New releases</a>
       {% if user.is_authenticated %}
         <a href="{% url 'booking_history' %}"{% if page == "booking_history" %} class="active" aria-current="page"{% endif %}>My bookings</a>
+        <a href="{% url 'profile' %}"{% if page == "profile" %} class="active" aria-current="page"{% endif %}>Profile &amp; payments</a>
         {% if perms.movies.view_dashboard %}<a href="{% url 'dashboard' %}"{% if page == "dashboard" %} class="active" aria-current="page"{% endif %}>Dashboard</a>{% endif %}
       {% endif %}
     </nav>

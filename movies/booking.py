@@ -21,7 +21,8 @@ def queue_ticket_email(booking_id):
         return False
 
 
-def create_booking(user, show, seat_labels, email):
+def create_booking(user, show, seat_labels, email, payment_reference=None):
+    """Save a confirmed booking. Task 4 calls this only after Razorpay confirms the payment."""
     seats = sorted(set(seat_labels))
     check_request(show, seats)
 
@@ -36,8 +37,8 @@ def create_booking(user, show, seat_labels, email):
                 amount=show.price * len(seats),
                 email=email,
                 email_status=Booking.EmailStatus.PENDING,
-                # Placeholder until a real payment gateway is added in Task 4.
-                payment_reference="TEST-" + secrets.token_hex(6).upper(),
+                # The Razorpay payment ID (transaction ID). "TEST-..." is only used by older tests.
+                payment_reference=payment_reference or "TEST-" + secrets.token_hex(6).upper(),
             )
             BookedSeat.objects.bulk_create(BookedSeat(booking=booking, show=show, label=s) for s in seats)
             SeatHold.objects.filter(show=show, user=user, label__in=seats).delete()
@@ -49,7 +50,10 @@ def create_booking(user, show, seat_labels, email):
 
 
 def confirm_hold(user, show, email):
-    """Turn the user's held seats into a booking. A second click finds no hold."""
+    """Turn held seats straight into a booking WITHOUT payment. Only the old tests use this.
+
+    The website no longer calls it: payment_views.py and payments.py book after the payment is verified.
+    """
     with transaction.atomic():
         lock_show(show)
         seats = list(SeatHold.objects.filter(show=show, user=user).values_list("label", flat=True))
