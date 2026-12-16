@@ -47,10 +47,15 @@ class Command(BaseCommand):
         self.stdout.write("Created sample theaters and screens.")
 
     def add_movies(self):
-        if Show.objects.filter(movie__tmdb_id__isnull=False, start_time__gt=timezone.now()).exists():
+        """REFRESH_MOVIES=1 imports again (newer and upcoming movies) even if movies already exist."""
+        refresh = os.environ.get("REFRESH_MOVIES") == "1"
+        if not refresh and Show.objects.filter(movie__tmdb_id__isnull=False, start_time__gt=timezone.now()).exists():
             return
         try:
-            call_command("import_movies", stdout=self.stdout)
+            if refresh:
+                call_command("import_movies", "--upcoming-months", "4", "--per-language", "20", stdout=self.stdout)
+            else:
+                call_command("import_movies", stdout=self.stdout)
         except CommandError as error:  # the site should still deploy if TMDB is unreachable
             self.stderr.write(f"Movies were not imported: {error}")
 

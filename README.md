@@ -100,6 +100,9 @@ This creates clearly marked test data (payment reference `DEMO-WATCHED`).
 2. Put the "API Read Access Token" in `.env` as `TMDB_READ_TOKEN=`.
 3. `python manage.py import_movies --hide-sample`
 
+To add newer and upcoming movies: `python manage.py import_movies --upcoming-months 4 --per-language 20`.
+On Vercel, set `REFRESH_MOVIES=1`, redeploy once, then delete the variable.
+
 Movies and posters come from TMDB. Theaters, show timings and prices are sample data.
 Sample movies are hidden, not deleted, so old bookings keep working.
 

@@ -55,6 +55,38 @@ class ImportTests(TestCase):
         self.assertTrue(movie.shows.exists())
         self.assertFalse(Movie.objects.filter(tmdb_id=12).exists())  # no poster, skipped
 
+    def test_upcoming_movies_are_imported_with_shows_after_release(self):
+        seen = {}
+        future = timezone.localdate() + timedelta(days=40)
+
+        def upcoming_get(path, **params):
+            if path == "/discover/movie":
+                seen.update(params)
+                if params["with_original_language"] == "ml":
+                    return {"results": [{"id": 21, "title": "Future Film", "release_date": str(future),
+                                         "poster_path": "/f.jpg", "genre_ids": []}]}
+                return {"results": []}
+            return fake_get(path, **params)
+
+        with mock.patch("movies.tmdb.get", side_effect=upcoming_get):
+            call_command("import_movies", "--upcoming-months", "3", stdout=StringIO())
+        self.assertGreater(seen["primary_release_date.lte"], timezone.localdate())
+        movie = Movie.objects.get(tmdb_id=21)
+        self.assertTrue(movie.shows.exists())
+        self.assertTrue(all(show.start_time.date() >= future for show in movie.shows.all()))
+
+    def test_default_import_looks_only_at_released_movies(self):
+        seen = {}
+
+        def spy(path, **params):
+            if path == "/discover/movie":
+                seen.update(params)
+            return fake_get(path, **params)
+
+        with mock.patch("movies.tmdb.get", side_effect=spy):
+            call_command("import_movies", stdout=StringIO())
+        self.assertEqual(seen["primary_release_date.lte"], timezone.localdate())
+
     def test_running_twice_does_not_duplicate(self):
         self.run_import()
         shows = Show.objects.count()

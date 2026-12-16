@@ -85,6 +85,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--months", type=int, default=4, help="How far back release dates may go")
+        parser.add_argument("--upcoming-months", type=int, default=0, help="Also import movies that release up to this many months from now")
         parser.add_argument("--per-language", type=int, default=12, help="Movies per language (max 20)")
         parser.add_argument("--hide-sample", action="store_true", help="Hide the made-up sample movies")
 
@@ -92,7 +93,7 @@ class Command(BaseCommand):
         if not Screen.objects.exists():
             raise CommandError("No theaters yet. Run: python manage.py seed_data")
         try:
-            found = self.download(options["months"], min(options["per_language"], 20))
+            found = self.download(options["months"], min(options["per_language"], 20), options["upcoming_months"])
             older = self.download_missing([item["id"] for item in found])
         except tmdb.TMDBError as error:
             raise CommandError(str(error))
@@ -115,7 +116,7 @@ class Command(BaseCommand):
             f"Imported {len(found)} movies ({added} new), added {shows} shows, hid {hidden} sample movies."
         ))
 
-    def download(self, months, per_language):
+    def download(self, months, per_language, upcoming_months=0):
         """Fetch everything first, so a network error changes nothing."""
         today = timezone.localdate()
         genres = {g["id"]: g["name"] for g in tmdb.get("/genre/movie/list", language="en-US")["genres"]}
@@ -130,7 +131,7 @@ class Command(BaseCommand):
                 language="en-US",
                 **{
                     "primary_release_date.gte": today - timedelta(days=30 * months),
-                    "primary_release_date.lte": today,
+                    "primary_release_date.lte": today + timedelta(days=30 * upcoming_months),
                 },
             )["results"]
             usable = [m for m in results if m.get("poster_path") and m.get("release_date") and not m.get("adult")]
@@ -185,9 +186,11 @@ class Command(BaseCommand):
         for movie in Movie.objects.filter(tmdb_id__in=tmdb_ids):
             if movie.shows.filter(start_time__gt=timezone.now()).exists():
                 continue
+            # Shows of a movie that is not out yet start on its release day, not before.
+            first_day = max(today + timedelta(days=1), movie.release_date)
             for _ in range(random.randint(5, 9)):
                 start = datetime.combine(
-                    today + timedelta(days=random.randint(1, 21)),
+                    first_day + timedelta(days=random.randint(0, 20)),
                     time(random.choice([9, 11, 13, 15, 18, 20, 22]), random.choice([0, 30])),
                 )
                 new_shows.append(Show(
