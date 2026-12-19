@@ -33,7 +33,7 @@ def ticket_details(booking):
         ("Seats", ", ".join(seat.label for seat in booking.seats.all())),
         ("Booking ID", booking.reference),
         ("Payment reference", booking.payment_reference),
-        ("Amount", f"Rs. {show.price * booking.seat_count:.2f}"),
+        ("Amount", f"Rs. {booking.amount:.2f}"),
         ("Booked by", booking.user.username),
     ]
 

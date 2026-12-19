@@ -83,8 +83,8 @@ def top_movies(start, end, limit=10):
     return list(
         confirmed(start, end)
         .values("show__movie_id", "show__movie__title")
-        .annotate(revenue=Sum("amount"), tickets=Sum("seat_count"))
-        .order_by("-revenue", "show__movie_id")[:limit]
+        .annotate(bookings=Count("id"), revenue=Sum("amount"), tickets=Sum("seat_count"))
+        .order_by("-bookings", "-tickets", "show__movie_id")[:limit]  # most booked first
     )
 
 

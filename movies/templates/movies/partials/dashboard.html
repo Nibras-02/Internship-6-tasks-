@@ -40,14 +40,14 @@
   {% endfor %}
 </table></div>
 
-<h3>Top movies</h3>
+<h3>Most booked movies</h3>
 <div class="table-wrap">
 <table>
-  <tr><th>Movie</th><th>Revenue</th><th class="wide"></th><th>Tickets</th></tr>
+  <tr><th>Movie</th><th>Bookings</th><th class="wide"></th><th>Tickets</th><th>Revenue</th></tr>
   {% for row in movies %}
-    <tr><td>{{ row.show__movie__title }}</td><td>&#8377;{{ row.revenue|floatformat:"0g" }}</td>
-        <td><div class="bar" style="width: {{ row.bar }}%"></div></td><td>{{ row.tickets }}</td></tr>
-  {% empty %}<tr><td colspan="4">No data.</td></tr>{% endfor %}
+    <tr><td>{{ row.show__movie__title }}</td><td>{{ row.bookings }}</td>
+        <td><div class="bar" style="width: {{ row.bar }}%"></div></td><td>{{ row.tickets }}</td><td>&#8377;{{ row.revenue|floatformat:"0g" }}</td></tr>
+  {% empty %}<tr><td colspan="5">No data.</td></tr>{% endfor %}
 </table>
 </div>
 

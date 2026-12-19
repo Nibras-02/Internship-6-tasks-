@@ -381,6 +381,35 @@ class Payment(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+        constraints = [
+            # The database itself refuses a second unfinished payment for the same user and show.
+            models.UniqueConstraint(
+                fields=["user", "show"],
+                condition=models.Q(status="created"),
+                name="one_pending_payment_per_user_show",
+            )
+        ]
 
     def __str__(self):
         return f"Payment {self.pk} ({self.status}) - {self.amount} {self.currency.upper()}"
+
+
+class PaymentAttempt(models.Model):
+    """One try at paying an order, as Razorpay reported it (pay_... ID).
+
+    A Payment is the whole order. A customer can fail twice and then succeed, so the order
+    needs one row per attempt to keep every transaction ID.
+    """
+
+    payment = models.ForeignKey(Payment, on_delete=models.CASCADE, related_name="attempts")
+    gateway_payment_id = models.CharField("transaction ID", max_length=255, unique=True)
+    status = models.CharField(max_length=30)  # as Razorpay says: failed, authorized, captured ...
+    failure_reason = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+
+    def __str__(self):
+        return f"{self.gateway_payment_id} ({self.status})"

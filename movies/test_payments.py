@@ -132,3 +132,36 @@ class PaymentTests(TestCase):
         payment = confirm_payment(payment.pk, "pay_retry", refund=FakeRefund())
         self.assertEqual(payment.status, Payment.Status.PAID)
         self.assertEqual(payment.failure_reason, "")
+
+    # Review fixes
+    def test_booking_and_ticket_use_the_amount_that_was_paid_even_if_the_price_changes(self, queue):
+        from .tickets import ticket_details
+
+        payment = self.pay_start()  # 2 seats at 150 = 300
+        self.show.price = 567
+        self.show.save()
+        payment = confirm_payment(payment.pk, "pay_price", refund=FakeRefund())
+        booking = payment.booking
+        self.assertEqual(booking.amount, 300)
+        self.assertIn(("Amount", "Rs. 300.00"), ticket_details(booking))
+
+    def test_database_allows_only_one_unfinished_payment_per_user_and_show(self, queue):
+        first = self.pay_start()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Payment.objects.create(
+                user=self.asha, show=self.show, seats=first.seats, amount=first.amount, email="a@example.com"
+            )
+        # A finished one does not block a new one, and another user is not affected.
+        end_payment(first.pk, Payment.Status.CANCELLED)
+        self.assertEqual(Payment.objects.filter(status=Payment.Status.CREATED).count(), 0)
+        self.pay_start(user=self.ben, seats=("C1",))
+        self.assertEqual(Payment.objects.filter(status=Payment.Status.CREATED).count(), 1)
+
+    def test_two_starts_at_the_same_moment_give_one_payment(self, queue):
+        """Simulates the race: the other request's payment is not visible to the first look-up."""
+        first = self.pay_start()
+        with mock.patch.object(Payment.objects, "select_for_update", side_effect=lambda: Payment.objects.none()):
+            second, replaced = start_payment(self.asha, self.show, "asha@example.com")
+        self.assertEqual(second.pk, first.pk)  # the existing payment is reused, not duplicated
+        self.assertEqual(replaced, [])
+        self.assertEqual(Payment.objects.filter(status=Payment.Status.CREATED).count(), 1)

@@ -5,7 +5,7 @@ from django.db.models import Count, Q
 from .booking import queue_ticket_email
 from .models import (
     BookedSeat, Booking, CastMember, City, Genre, Language, Movie, MovieCast, MoviePoster,
-    MovieView, Payment, Review, ReviewReport, SeatHold, Screen, Show, Theater,
+    MovieView, Payment, PaymentAttempt, Review, ReviewReport, SeatHold, Screen, Show, Theater,
 )
 from .reviews import update_rating
 from .youtube import video_id
@@ -119,7 +119,7 @@ class BookingAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False  # bookings are made on the website, which checks the seats
 
-    @admin.action(description="Cancel and refund (test mode)")
+    @admin.action(permissions=["change"], description="Cancel and refund (test mode)")
     def cancel_and_refund(self, request, queryset):
         count = 0
         for booking in queryset.filter(status=Booking.Status.CONFIRMED).select_related("show"):
@@ -128,7 +128,7 @@ class BookingAdmin(admin.ModelAdmin):
             count += 1
         self.message_user(request, f"Cancelled and refunded {count} booking(s).")
 
-    @admin.action(description="Resend ticket email")
+    @admin.action(permissions=["change"], description="Resend ticket email")
     def resend_ticket(self, request, queryset):
         ready = queryset.filter(status=Booking.Status.CONFIRMED, seats__isnull=False).exclude(email="").distinct()
         ids = list(ready.values_list("pk", flat=True))
@@ -183,11 +183,11 @@ class ReviewAdmin(admin.ModelAdmin):
     def open_reports(self, review):
         return review.report_total
 
-    @admin.action(description="Hide selected reviews")
+    @admin.action(permissions=["change"], description="Hide selected reviews")
     def hide(self, request, queryset):
         set_hidden(Review.objects.filter(pk__in=[r.pk for r in queryset]), True)
 
-    @admin.action(description="Show selected reviews again")
+    @admin.action(permissions=["change"], description="Show selected reviews again")
     def unhide(self, request, queryset):
         set_hidden(Review.objects.filter(pk__in=[r.pk for r in queryset]), False)
 
@@ -203,15 +203,28 @@ class ReviewReportAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
-    @admin.action(description="Hide the reported review")
+    @admin.action(permissions=["change"], description="Hide the reported review")
     def hide_review(self, request, queryset):
         ids = list(queryset.values_list("review_id", flat=True))
         set_hidden(Review.objects.filter(pk__in=ids), True)
         ReviewReport.objects.filter(review_id__in=ids).update(resolved=True)
 
-    @admin.action(description="Dismiss: the review is fine")
+    @admin.action(permissions=["change"], description="Dismiss: the review is fine")
     def dismiss(self, request, queryset):
         queryset.update(resolved=True)
+
+
+class PaymentAttemptInline(admin.TabularInline):
+    """Every Razorpay attempt of an order, failed ones included. Read-only."""
+
+    model = PaymentAttempt
+    extra = 0
+    can_delete = False
+    fields = ["gateway_payment_id", "status", "failure_reason", "created_at"]
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Payment)
@@ -221,11 +234,15 @@ class PaymentAdmin(admin.ModelAdmin):
     list_display = ["pk", "user", "show", "amount", "currency", "status", "transaction_id", "created_at"]
     list_filter = ["status", "currency"]
     search_fields = ["order_id", "transaction_id", "user__username", "email"]
-    list_select_related = ["user", "show__movie"]
+    list_select_related = ["user", "show__screen__theater__city", "show__movie"]
     show_full_result_count = False
+    inlines = [PaymentAttemptInline]
 
     def has_add_permission(self, request):
         return False
 
     def has_change_permission(self, request, obj=None):
         return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False  # money history is never deleted by hand

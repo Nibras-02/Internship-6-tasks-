@@ -93,7 +93,7 @@ class DashboardTests(TestCase):
     def test_page_refresh_and_bad_dates(self):
         self.client.force_login(self.admin)
         page = self.client.get(reverse("dashboard"))
-        for text in ["Revenue now", "Peak booking hours", "Top movies", "Top theaters", "occupancy",
+        for text in ["Revenue now", "Peak booking hours", "Most booked movies", "Top theaters", "occupancy",
                      "Cancellations and refunds", "User growth", "22.5%"]:
             self.assertContains(page, text)
         self.assertIn("no-store", page["Cache-Control"])

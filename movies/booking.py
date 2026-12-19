@@ -21,8 +21,11 @@ def queue_ticket_email(booking_id):
         return False
 
 
-def create_booking(user, show, seat_labels, email, payment_reference=None):
-    """Save a confirmed booking. Task 4 calls this only after Razorpay confirms the payment."""
+def create_booking(user, show, seat_labels, email, payment_reference=None, amount=None):
+    """Save a confirmed booking. Task 4 calls this only after Razorpay confirms the payment.
+
+    amount is what the customer really paid. If it is not given (older tests), the current show price is used.
+    """
     seats = sorted(set(seat_labels))
     check_request(show, seats)
 
@@ -34,7 +37,7 @@ def create_booking(user, show, seat_labels, email, payment_reference=None):
                 user=user,
                 show=show,
                 seat_count=len(seats),
-                amount=show.price * len(seats),
+                amount=amount if amount is not None else show.price * len(seats),
                 email=email,
                 email_status=Booking.EmailStatus.PENDING,
                 # The Razorpay payment ID (transaction ID). "TEST-..." is only used by older tests.

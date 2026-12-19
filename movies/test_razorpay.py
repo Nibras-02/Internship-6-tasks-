@@ -540,3 +540,37 @@ class RazorpayFlowTests(TestCase):
         self.client.get(reverse("profile"))
         payment.refresh_from_db()
         self.assertEqual(payment.status, Payment.Status.CREATED)
+
+    # Review fix: every Razorpay attempt keeps its transaction ID
+    def test_failed_attempt_keeps_its_transaction_id_and_a_repeat_adds_nothing(self):
+        payment = self.pay()
+        failed = dict(self.customer_pays(payment, status="failed", pay_id="pay_bad_1"), error_description="Declined.")
+        self.webhook("payment.failed", failed)
+        self.webhook("payment.failed", failed)  # Razorpay may send the same event twice
+        rows = list(payment.attempts.values_list("gateway_payment_id", "status", "failure_reason"))
+        self.assertEqual(rows, [("pay_bad_1", "failed", "Declined.")])
+
+    def test_a_failed_attempt_and_the_later_success_are_both_recorded(self):
+        payment = self.pay()
+        self.webhook("payment.failed", self.customer_pays(payment, status="failed", pay_id="pay_bad_1"))
+        second = self.customer_pays(payment, pay_id="pay_good_2")
+        self.webhook("payment.captured", second)
+        payment.refresh_from_db()
+        self.assertEqual(payment.transaction_id, "pay_good_2")  # the paid one stays on the order
+        self.assertEqual(
+            list(payment.attempts.values_list("gateway_payment_id", "status")),
+            [("pay_bad_1", "failed"), ("pay_good_2", "captured")],
+        )
+
+    def test_sync_records_failed_attempts_found_at_razorpay(self):
+        payment = self.pay()
+        self.customer_pays(payment, status="failed", pay_id="pay_bad_9")
+        self.client.get(reverse("payment_success", args=[payment.pk]))
+        self.assertEqual(list(payment.attempts.values_list("gateway_payment_id", flat=True)), ["pay_bad_9"])
+
+    def test_no_transaction_id_is_invented_when_razorpay_gave_none(self):
+        payment = self.pay()
+        self.client.post(reverse("payment_failed", args=[payment.pk]), {"reason": "Window closed."})
+        payment.refresh_from_db()
+        self.assertEqual(payment.status, Payment.Status.FAILED)
+        self.assertEqual(payment.attempts.count(), 0)

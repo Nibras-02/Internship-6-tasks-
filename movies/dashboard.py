@@ -61,7 +61,7 @@ def dashboard(request):
             summary=analytics.summary(start, end),
             trend=analytics.with_bars(analytics.trend(start, end, period), "revenue"),
             cancellations=analytics.cancellation_trend(start, end, period),
-            movies=analytics.with_bars(analytics.top_movies(start, end), "revenue"),
+            movies=analytics.with_bars(analytics.top_movies(start, end), "bookings"),
             theaters=analytics.with_bars(analytics.top_theaters(start, end), "revenue"),
             occupancy=analytics.occupancy(start, end),
             hours=analytics.with_bars(analytics.peak_hours(start, end), "bookings"),
@@ -106,7 +106,7 @@ REPORTS = {
         ["Period", "Cancellations", "Refunds"], ["period", "cancellations", "refunds"],
         analytics.cancellation_trend(s, e, p)),
     "movies": lambda s, e, p: table(
-        ["Movie", "Revenue", "Tickets"], ["show__movie__title", "revenue", "tickets"],
+        ["Movie", "Bookings", "Tickets", "Revenue"], ["show__movie__title", "bookings", "tickets", "revenue"],
         analytics.top_movies(s, e, limit=1000)),
     "theaters": lambda s, e, p: table(
         ["Theater", "City", "Revenue", "Tickets"],

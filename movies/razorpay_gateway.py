@@ -23,7 +23,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from .models import Payment
-from .payments import confirm_payment, end_payment
+from .payments import confirm_payment, end_payment, record_attempt
 
 logger = logging.getLogger(__name__)
 
@@ -148,6 +148,7 @@ def settle_payment(payment, razorpay_payment_id):
     if data.get("order_id") != payment.order_id:
         logger.error("Payment %s: Razorpay payment %s belongs to another order", payment.pk, razorpay_payment_id)
         return payment
+    record_attempt(payment, razorpay_payment_id, data.get("status") or "unknown", data.get("error_description") or "")
     if data.get("status") != "captured":
         return payment
     if data.get("amount") != to_minor_units(payment.amount) or (data.get("currency") or "").lower() != payment.currency:
@@ -195,6 +196,8 @@ def sync_payment(payment):
             break
     else:
         failed = [item for item in items if item.get("status") == "failed"]
+        for item in failed:
+            record_attempt(payment, item.get("id"), "failed", item.get("error_description") or "")
         if failed:  # attempts were made and none succeeded
             reason = failed[-1].get("error_description") or "The payment failed."
             end_payment(payment.pk, Payment.Status.FAILED, reason)
@@ -240,6 +243,7 @@ def handle_event(event):
     if kind == "payment.failed":
         # A failed attempt releases the seats at once. If the customer tries again in the same
         # window and succeeds, confirm_payment books the seats if they are still free, or refunds.
+        record_attempt(payment, entity.get("id"), "failed", entity.get("error_description") or "")
         end_payment(payment.pk, Payment.Status.FAILED, entity.get("error_description") or "The payment failed.")
         return "failed"
 

@@ -19,7 +19,9 @@ from django.db import transaction
 from django.utils import timezone
 
 from .booking import create_booking
-from .models import Payment, SeatHold
+from django.db import IntegrityError
+
+from .models import Payment, PaymentAttempt, SeatHold
 from .seats import BookingError, check_request, lock_show
 
 
@@ -46,11 +48,35 @@ def start_payment(user, show, email):
         SeatHold.objects.filter(show=show, user=user).update(
             expires_at=timezone.now() + timedelta(seconds=settings.PAYMENT_HOLD_SECONDS)
         )
-        payment = Payment.objects.create(
-            user=user, show=show, seats=seats, email=email, amount=show.price * len(seats),
-            currency=settings.PAYMENT_CURRENCY,
-        )
+        try:
+            with transaction.atomic():  # a savepoint, so a refused insert does not break the outer transaction
+                payment = Payment.objects.create(
+                    user=user, show=show, seats=seats, email=email, amount=show.price * len(seats),
+                    currency=settings.PAYMENT_CURRENCY,
+                )
+        except IntegrityError:
+            # Two clicks arrived together and the other one won. The database allows only one
+            # unfinished payment per user and show, so use that one instead of making a second.
+            payment = Payment.objects.filter(user=user, show=show, status=Payment.Status.CREATED).first()
+            if payment is None:
+                raise
+            old = []
     return payment, old
+
+
+def record_attempt(payment, gateway_payment_id, status, reason=""):
+    """Keep the Razorpay transaction ID of an attempt (failed or not). Safe to call again for the same ID."""
+    if not gateway_payment_id:
+        return None  # Razorpay gave no ID (for example the customer closed the window): never invent one
+    attempt, created = PaymentAttempt.objects.get_or_create(
+        gateway_payment_id=gateway_payment_id,
+        defaults={"payment": payment, "status": status, "failure_reason": (reason or "")[:300]},
+    )
+    if not created and attempt.payment_id == payment.pk and (attempt.status != status or (reason and not attempt.failure_reason)):
+        attempt.status = status
+        attempt.failure_reason = (reason or attempt.failure_reason)[:300]
+        attempt.save(update_fields=["status", "failure_reason", "updated_at"])
+    return attempt
 
 
 def confirm_payment(payment_id, transaction_id, refund):
@@ -72,7 +98,8 @@ def confirm_payment(payment_id, transaction_id, refund):
         payment.paid_at = timezone.now()
         try:
             payment.booking = create_booking(
-                payment.user, payment.show, payment.seats, payment.email, payment_reference=transaction_id
+                payment.user, payment.show, payment.seats, payment.email,
+                payment_reference=transaction_id, amount=payment.amount,  # the money really paid
             )
             payment.status = Payment.Status.PAID
             payment.failure_reason = ""
