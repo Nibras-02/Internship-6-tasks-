@@ -133,5 +133,7 @@ class Command(BaseCommand):
         bulk.delete()
         for start in range(0, len(show_ids), BATCH):
             Show.objects.filter(pk__in=show_ids[start:start + BATCH], bookings__isnull=True).delete()
-        User.objects.filter(username__startswith=USER_PREFIX).delete()
+        # Only the generated accounts: they have an unusable password ("!..."), so a real person who
+        # happens to be called bulk_user_something is never deleted.
+        User.objects.filter(username__startswith=USER_PREFIX, password__startswith="!").delete()
         self.stdout.write(self.style.SUCCESS(f"Removed {removed} test bookings."))

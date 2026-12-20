@@ -2,7 +2,12 @@
 import logging
 import secrets
 
+from datetime import timedelta
+
+from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.utils import timezone
+
 from .models import BookedSeat, Booking, SeatHold
 from .seats import BookingError, check_free, check_request, lock_show
 
@@ -19,6 +24,35 @@ def queue_ticket_email(booking_id):
         # The booking stays "pending"; send later with: python manage.py resend_tickets
         logger.exception("Could not queue the ticket email for booking %s", booking_id)
         return False
+
+
+def recover_pending_emails(force=False, older_than=120, limit=50):
+    """Queue again the ticket emails that never reached the worker (for example Redis was down).
+
+    A booking counts as "lost" when its email is still pending, no attempt has been made (an
+    attempt means a Celery retry is already waiting) and it is older than two minutes. Returns the
+    number of emails queued. Without force it runs at most once a minute, so opening pages is cheap.
+    """
+    if not force and not cache.add("ticket-email-recovery", 1, 60):
+        return 0
+    lost = (
+        Booking.objects.filter(
+            status=Booking.Status.CONFIRMED,
+            email_status=Booking.EmailStatus.PENDING,
+            email_attempts=0,
+            created_at__lt=timezone.now() - timedelta(seconds=older_than),
+            seats__isnull=False,
+        )
+        .exclude(email="")
+        .distinct()
+        .values_list("pk", flat=True)[:limit]
+    )
+    queued = 0
+    for booking_id in list(lost):
+        if not queue_ticket_email(booking_id):
+            break  # the queue is still down: try again later
+        queued += 1
+    return queued
 
 
 def create_booking(user, show, seat_labels, email, payment_reference=None, amount=None):

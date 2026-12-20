@@ -10,7 +10,18 @@
     <p>Booking ID: {{ booking.reference }} ({{ booking.get_status_display }})</p>
     <p>{{ booking.show.movie.title }} &middot; {{ booking.show.screen }}</p>
     <p>{{ booking.show.start_time|date:"D d M Y, h:i A" }}</p>
-    {% if valid %}<p>Seats: {% for seat in booking.seats.all %}{{ seat.label }} {% endfor %}</p>{% endif %}
+    {% if valid %}<p>Seats: {% for seat in booking.seats.all %}{{ seat.label }} {% endfor %}</p>
+      {% if booking.checked_in_at %}
+        <p class="bad"><strong>Already used</strong> at {{ booking.checked_in_at|date:"d M Y, h:i A" }}.</p>
+      {% else %}
+        <p>Not used yet.</p>
+        {% if perms.movies.change_booking %}
+          <form method="post" action="{% url 'check_in_ticket' booking.verification_token %}">
+            {% csrf_token %}<button type="submit" class="button">Mark as entered</button>
+          </form>
+        {% endif %}
+      {% endif %}
+    {% endif %}
   {% else %}
     <p>No booking matches this code.</p>
   {% endif %}

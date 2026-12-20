@@ -11,7 +11,7 @@ Title search; filters for genre, language, city, theater, release date, rating, 
 sorting by popularity, newest, rating and price; live match count; pagination; "Recommended for You".
 
 ## Task 2: Tickets and email
-Seat booking (test mode, no real payment yet), PDF ticket with QR code, email through Celery with
+Seat booking (paid with Razorpay in test mode, see README_TASK4.md), branded PDF ticket with QR code, email through Celery with
 automatic retries, "My bookings" page with ticket download, and a ticket verification page.
 
 ### Extra setup
@@ -20,7 +20,10 @@ automatic retries, "My bookings" page with ticket download, and a ticket verific
 3. Terminal 1: `python manage.py runserver`
 4. Terminal 2: `celery -A config worker -l info --pool=solo`  (restart it after changing code or .env)
 
-If Redis was down during a booking: `python manage.py resend_tickets`
+If Redis was down during a booking, nothing is lost: the email stays "Pending" and is queued again
+automatically (when the bookings or profile page opens, and every 5 minutes if the worker runs with `-B`:
+`celery -A config worker -B -l info --pool=solo`). To do it by hand: `python manage.py resend_tickets`.
+Staff can scan a ticket's QR code and press **Mark as entered** (needs the "change booking" permission); a ticket works once.
 
 ### How it works
 - The booking is saved first; the email is queued only after the save (`transaction.on_commit`).
@@ -30,7 +33,7 @@ If Redis was down during a booking: `python manage.py resend_tickets`
 
 ## Seat selection and holds (Task 5)
 
-- Choose up to 8 seats, then they are held for 2 minutes while you finish; change or release them before confirming.
+- Choose up to 8 seats, then they are held for 2 minutes from that moment. Paying does **not** extend the hold: finish paying before it ends or the seats are released. Choosing other seats in another tab closes the waiting payment.
 - The seat map shows Available, Your selection, Reserved and Booked, and refreshes every 3 seconds
   (polling, because the site runs on serverless functions without long-lived connections).
 - Every seat change runs in `transaction.atomic()` after locking the show row (`select_for_update`),
@@ -50,8 +53,8 @@ Visitors are sent to the login page; other users get "403 Forbidden".
 - Cancellations, refunds and user growth
 - Date range filter, CSV downloads, and numbers that refresh every 15 seconds
 
-To cancel a booking: Django admin > Bookings > tick it > **Cancel and refund (test mode)**.
-No real money moves.
+To cancel a booking: Django admin > Bookings > tick it > **Cancel and refund (Razorpay test mode)**. The money goes back through Razorpay's refund API (test money only); if Razorpay refuses, the booking stays confirmed.
+The dashboard has a **Data** filter: "Real bookings only" hides the generated `BULK-` test data.
 
 Test data (all marked `BULK-`, in the past, and ignored by movie popularity):
 
@@ -63,6 +66,7 @@ Speed measurements are in [PERFORMANCE.md](PERFORMANCE.md).
 
 ## Task 3: Movie management, reviews and recommendations
 - Admin (`/admin`): movies, genres, languages, cast members, theaters, screens and show schedules.
+  A screen cannot have two shows at overlapping times (film length + 15 minutes); the admin form refuses them.
 - Movie page: YouTube trailer, several posters, cast, age certificate, duration and description.
 - Reviews (1-10): only after a confirmed booking whose show has finished; editable; average rating
   updates automatically; "Verified viewer" badge; other users can report a review.

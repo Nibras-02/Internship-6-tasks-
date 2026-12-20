@@ -13,9 +13,10 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from . import razorpay_gateway as gateway
+from .booking import recover_pending_emails
 from .models import Booking, Payment
-from .payments import end_payment
-from .seats import BookingError, hold_seats
+from .payments import end_payment, seconds_left
+from .seats import BookingError, current_hold, hold_seats
 from .views import bookable_show
 
 logger = logging.getLogger(__name__)
@@ -38,7 +39,15 @@ def payment_pay(request, payment_id):
     if payment.status != Payment.Status.CREATED or not payment.order_id:
         messages.error(request, "This payment is not waiting for money any more.")
         return redirect("profile")
-    return render(request, "movies/pay.html", {"payment": payment, "checkout": gateway.checkout_options(payment)})
+    held, _ = current_hold(request.user, payment.show)
+    if seconds_left(payment) <= 0 or not set(payment.seats) <= set(held):
+        # The 2-minute hold is over (it is not extended while paying), so the seats were released.
+        end_payment(payment.pk, Payment.Status.EXPIRED, "The 2-minute seat hold ended before the payment was made.")
+        messages.error(request, "Your 2-minute seat hold ended, so the seats were released. Please choose them again.")
+        return redirect("book_show", show_id=payment.show_id)
+    return render(request, "movies/pay.html", {
+        "payment": payment, "checkout": gateway.checkout_options(payment), "seconds_left": seconds_left(payment),
+    })
 
 
 @require_POST
@@ -85,8 +94,10 @@ def payment_failed(request, payment_id):
     """
     payment = own_payment(request, payment_id)
     reason = request.POST.get("reason", "").strip()[:200]
+    reported_id = request.POST.get("payment_id", "").strip()  # the pay_... ID of the failed attempt, if Razorpay gave one
     if payment.status == Payment.Status.CREATED:
         try:
+            gateway.record_reported_attempt(payment, reported_id, reason)
             payment = gateway.sync_payment(payment)
         except (gateway.PaymentConfigError, gateway.GatewayError):
             return JsonResponse({"status": payment.status})  # cannot check, so change nothing
@@ -182,7 +193,12 @@ def payment_webhook(request):
 def profile(request):
     """Payment history and booking history of the signed-in user."""
     gateway.refresh_waiting_payments(request.user)
-    payments = Payment.objects.filter(user=request.user).select_related("show__movie", "show__screen", "booking")
+    recover_pending_emails()
+    payments = (
+        Payment.objects.filter(user=request.user)
+        .select_related("show__movie", "show__screen", "booking")
+        .prefetch_related("attempts")
+    )
     bookings = (
         Booking.objects.filter(user=request.user)
         .select_related("show__movie", "show__screen__theater__city")

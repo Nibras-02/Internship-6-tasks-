@@ -1,5 +1,7 @@
 """Dashboard numbers. Every figure is calculated by the database (ORM aggregation),
 so Python never loops over individual bookings."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, time, timedelta
 
 from django.contrib.auth.models import User
@@ -7,11 +9,32 @@ from django.db.models import Count, DateField, Q, Sum
 from django.db.models.functions import ExtractHour, Trunc
 from django.utils import timezone
 
-from .models import Booking, Show
+from .models import BULK_PREFIX, Booking, Show
 from .seats import VALID_SEATS
 
 PERIODS = [("day", "Daily"), ("week", "Weekly"), ("month", "Monthly"), ("year", "Yearly")]
 CAPACITY = len(VALID_SEATS)  # seats per screen
+
+
+# "Real bookings only" hides the generated test data (payment reference BULK-..., users bulk_user_N),
+# so money figures can be read without it. Set once per request with `with data_scope(real=True):`.
+_real_only = ContextVar("real_only", default=False)
+BULK_USER_PREFIX = "bulk_user_"
+
+
+@contextmanager
+def data_scope(real):
+    token = _real_only.set(bool(real))
+    try:
+        yield
+    finally:
+        _real_only.reset(token)
+
+
+def scoped(bookings):
+    if _real_only.get():
+        return bookings.exclude(payment_reference__startswith=BULK_PREFIX)
+    return bookings
 
 
 def midnight(date):
@@ -24,11 +47,11 @@ def between(field, start, end):
 
 
 def confirmed(start, end):
-    return Booking.objects.filter(status=Booking.Status.CONFIRMED, **between("created_at", start, end))
+    return scoped(Booking.objects.filter(status=Booking.Status.CONFIRMED, **between("created_at", start, end)))
 
 
 def cancelled(start, end):
-    return Booking.objects.filter(status=Booking.Status.CANCELLED, **between("cancelled_at", start, end))
+    return scoped(Booking.objects.filter(status=Booking.Status.CANCELLED, **between("cancelled_at", start, end)))
 
 
 def period_of(field, period):
@@ -50,12 +73,17 @@ def current_revenue():
     return totals
 
 
+def real_users():
+    users = User.objects.all()
+    return users.exclude(username__startswith=BULK_USER_PREFIX) if _real_only.get() else users
+
+
 def summary(start, end):
     data = confirmed(start, end).aggregate(
         revenue=Sum("amount", default=0), bookings=Count("id"), tickets=Sum("seat_count", default=0)
     )
     data.update(cancelled(start, end).aggregate(cancellations=Count("id"), refunds=Sum("refund_amount", default=0)))
-    data["new_users"] = User.objects.filter(**between("date_joined", start, end)).count()
+    data["new_users"] = real_users().filter(**between("date_joined", start, end)).count()
     return data
 
 
@@ -111,7 +139,7 @@ def occupancy(start, end):
         .order_by()
     )
     sold = dict(
-        Booking.objects.filter(status=Booking.Status.CONFIRMED, **between("show__start_time", start, end))
+        scoped(Booking.objects.filter(status=Booking.Status.CONFIRMED, **between("show__start_time", start, end)))
         .values_list("show__screen__theater_id")
         .annotate(tickets=Sum("seat_count"))
         .order_by()
@@ -143,9 +171,9 @@ def peak_hours(start, end):
 
 
 def user_growth(start, end, period):
-    total = User.objects.filter(date_joined__lt=midnight(start)).count()
+    total = real_users().filter(date_joined__lt=midnight(start)).count()
     rows = list(
-        User.objects.filter(**between("date_joined", start, end))
+        real_users().filter(**between("date_joined", start, end))
         .annotate(period=period_of("date_joined", period))
         .values("period")
         .annotate(new_users=Count("id"))

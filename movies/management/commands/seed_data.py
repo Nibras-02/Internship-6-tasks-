@@ -9,6 +9,7 @@ from django.utils.crypto import get_random_string
 
 from django.contrib.auth.models import User
 
+from movies.scheduling import ScreenSchedule
 from movies.models import Booking, City, Genre, Language, Movie, MovieView, Screen, Show, Theater
 
 GENRES = ["Action", "Comedy", "Drama", "Thriller", "Romance", "Sci-Fi", "Horror", "Family"]
@@ -54,6 +55,7 @@ class Command(BaseCommand):
         today = timezone.localdate()
         titles = rng.sample([f"The {a} {b}" for a in FIRST for b in SECOND], 48)
         shows = []
+        schedule = ScreenSchedule(timezone.now())
         for title in titles:
             movie = Movie.objects.create(
                 title=title,
@@ -64,18 +66,18 @@ class Command(BaseCommand):
             )
             movie.genres.set(rng.sample(genres, rng.randint(1, 3)))
             for _ in range(rng.randint(4, 10)):
-                start = datetime.combine(
-                    today + timedelta(days=rng.randint(1, 30)),
-                    time(rng.choice([9, 11, 13, 15, 18, 20, 22]), rng.choice([0, 30])),
-                )
-                shows.append(
-                    Show(
-                        movie=movie,
-                        screen=rng.choice(screens),
-                        start_time=timezone.make_aware(start),
-                        price=rng.choice([120, 150, 180, 220, 250, 300]),
-                    )
-                )
+                for _attempt in range(20):  # look for a time when the screen is free
+                    start = timezone.make_aware(datetime.combine(
+                        today + timedelta(days=rng.randint(1, 30)),
+                        time(rng.choice([9, 11, 13, 15, 18, 20, 22]), rng.choice([0, 30])),
+                    ))
+                    screen = rng.choice(screens)
+                    if schedule.reserve(screen, start, movie):
+                        shows.append(
+                            Show(movie=movie, screen=screen, start_time=start,
+                                 price=rng.choice([120, 150, 180, 220, 250, 300]))
+                        )
+                        break
         Show.objects.bulk_create(shows)
 
         # A demo user with history, so "Recommended for You" has something to use.

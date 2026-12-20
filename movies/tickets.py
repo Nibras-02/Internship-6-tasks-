@@ -9,7 +9,7 @@ from reportlab.graphics.barcode.qr import QrCodeWidget
 from reportlab.graphics.shapes import Drawing
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A5
-from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
@@ -23,6 +23,8 @@ def ticket_details(booking):
     show = booking.show
     movie = show.movie
     theater = show.screen.theater
+    # Very old bookings were saved before the paid amount was stored (amount 0): use the show price for those.
+    amount = booking.amount or show.price * booking.seat_count
     return [
         ("Movie", movie.title),
         ("Language", movie.language.name),
@@ -33,9 +35,18 @@ def ticket_details(booking):
         ("Seats", ", ".join(seat.label for seat in booking.seats.all())),
         ("Booking ID", booking.reference),
         ("Payment reference", booking.payment_reference),
-        ("Amount", f"Rs. {booking.amount:.2f}"),
+        ("Amount", f"Rs. {amount:.2f}"),
         ("Booked by", booking.user.username),
     ]
+
+
+def cancellation_note(booking):
+    """The cancellation rule, with the exact time for this booking."""
+    deadline = timezone.localtime(booking.cancel_deadline).strftime("%a %d %b %Y, %I:%M %p")
+    return (
+        f"Cancellation is possible up to {settings.CANCELLATION_CUTOFF_MINUTES} minutes before the show starts "
+        f"(until {deadline}). Cancel in My bookings on the website; the money goes back to your original payment method."
+    )
 
 
 def qr_drawing(text, size):
@@ -47,29 +58,55 @@ def qr_drawing(text, size):
     return drawing
 
 
+BRAND = colors.HexColor("#4a2f85")
+SOFT = colors.HexColor("#f1edf8")
+
+
 def build_ticket_pdf(booking):
+    """A branded A5 ticket: header band, big movie title, details on the left, QR code on the right."""
     styles = getSampleStyleSheet()
+    label = ParagraphStyle("label", parent=styles["Normal"], fontSize=7.5, textColor=colors.HexColor("#666666"), leading=9)
+    value = ParagraphStyle("value", parent=styles["Normal"], fontSize=10, leading=12, spaceAfter=4)
+    title = ParagraphStyle("title", parent=styles["Title"], fontSize=19, leading=22, alignment=0, textColor=BRAND, spaceAfter=2)
+    band = ParagraphStyle("band", parent=styles["Normal"], fontSize=14, textColor=colors.white, leading=18)
+    small = ParagraphStyle("small", parent=styles["Normal"], fontSize=8, leading=10, alignment=1, textColor=colors.HexColor("#555555"))
+
     buffer = BytesIO()
     document = SimpleDocTemplate(
         buffer, pagesize=A5, title=f"Ticket {booking.reference}",
-        leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm, bottomMargin=12 * mm,
+        leftMargin=10 * mm, rightMargin=10 * mm, topMargin=10 * mm, bottomMargin=10 * mm,
     )
-    rows = [
-        [Paragraph(f"<b>{label}</b>", styles["Normal"]), Paragraph(escape(value), styles["Normal"])]
-        for label, value in ticket_details(booking)
-    ]
-    table = Table(rows, colWidths=[38 * mm, 86 * mm])
-    table.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
-        ("BACKGROUND", (0, 0), (0, -1), colors.whitesmoke),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    details = ticket_details(booking)
+    movie_title = details[0][1]
+    fields = []
+    for name, text in details[1:]:
+        fields.append(Paragraph(name.upper(), label))
+        fields.append(Paragraph(escape(text) or "-", value))
+
+    header = Table(
+        [[Paragraph(f"<b>{escape(settings.SITE_NAME)}</b>", band), Paragraph("<b>E-TICKET</b>", ParagraphStyle("r", parent=band, alignment=2))]],
+        colWidths=[64 * mm, 64 * mm],
+    )
+    header.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), BRAND), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("TOPPADDING", (0, 0), (-1, -1), 7), ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+        ("LEFTPADDING", (0, 0), (0, 0), 8), ("RIGHTPADDING", (-1, 0), (-1, 0), 8),
     ]))
-    centered = styles["Normal"].clone("centered", alignment=1)
+    qr = [qr_drawing(verification_url(booking), 38 * mm), Spacer(1, 2 * mm), Paragraph("Scan at the entrance", small)]
+    body = Table([[fields, qr]], colWidths=[82 * mm, 46 * mm])
+    body.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"), ("BACKGROUND", (0, 0), (-1, -1), SOFT),
+        ("BOX", (0, 0), (-1, -1), 0.6, BRAND), ("LEFTPADDING", (0, 0), (-1, -1), 8), ("TOPPADDING", (0, 0), (-1, -1), 8),
+    ]))
     document.build([
-        Paragraph("Movie Ticket", styles["Title"]),
-        table,
-        Spacer(1, 6 * mm),
-        qr_drawing(verification_url(booking), 45 * mm),
-        Paragraph("Scan to verify this ticket", centered),
+        header,
+        Spacer(1, 4 * mm),
+        Paragraph(escape(movie_title), title),
+        Spacer(1, 2 * mm),
+        body,
+        Spacer(1, 4 * mm),
+        Paragraph(escape(cancellation_note(booking)), small),
+        Spacer(1, 2 * mm),
+        Paragraph("Valid for one entry. Please arrive 15 minutes before the show. This ticket cannot be exchanged.", small),
     ])
     return buffer.getvalue()

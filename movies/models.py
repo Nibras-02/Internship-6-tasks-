@@ -1,8 +1,10 @@
 """Database tables for movie discovery."""
 import re
 import secrets
+from datetime import timedelta
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator, URLValidator
 from django.db import models
 from django.utils import timezone
@@ -206,6 +208,15 @@ class ReviewReport(models.Model):
         return f"{self.get_reason_display()} - {self.review}"
 
 
+# How long a show occupies its screen: the film plus time to clean and let people in.
+DEFAULT_RUNTIME_MINUTES = 180  # used when the movie has no duration yet
+CLEANING_MINUTES = 15
+
+
+def show_length(movie):
+    return timedelta(minutes=(movie.duration_minutes or DEFAULT_RUNTIME_MINUTES) + CLEANING_MINUTES)
+
+
 class Show(models.Model):
     movie = models.ForeignKey(Movie, on_delete=models.CASCADE, related_name="shows")
     screen = models.ForeignKey(Screen, on_delete=models.CASCADE, related_name="shows")
@@ -223,6 +234,30 @@ class Show(models.Model):
 
     def __str__(self):
         return f"{self.movie} at {self.screen} ({self.start_time:%d %b %Y})"
+
+    @property
+    def end_time(self):
+        return self.start_time + show_length(self.movie)
+
+    def overlapping_shows(self):
+        """Other shows on the same screen whose time overlaps this one."""
+        if not (self.screen_id and self.movie_id and self.start_time):
+            return []
+        earlier = Show.objects.filter(
+            screen_id=self.screen_id, start_time__lt=self.end_time, start_time__gt=self.start_time - timedelta(hours=12)
+        ).select_related("movie").exclude(pk=self.pk)
+        return [other for other in earlier if other.end_time > self.start_time]
+
+    def clean(self):
+        """Django Admin runs this: one screen cannot play two movies at the same time."""
+        clash = self.overlapping_shows()
+        if clash:
+            other = clash[0]
+            raise ValidationError(
+                f"This screen is already used by {other.movie} from "
+                f"{timezone.localtime(other.start_time):%d %b %H:%M} to {timezone.localtime(other.end_time):%H:%M}. "
+                "Choose another time or screen."
+            )
 
 
 # payment_reference of generated test bookings (see seed_bulk_bookings).
@@ -265,6 +300,9 @@ class Booking(models.Model):
     email_sent_at = models.DateTimeField(null=True, blank=True)
     email_error = models.CharField(max_length=300, blank=True)
 
+    # Set when staff scan the ticket's QR code at the theater entrance.
+    checked_in_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         ordering = ["-created_at"]
         indexes = [
@@ -278,6 +316,15 @@ class Booking(models.Model):
 
     def __str__(self):
         return f"Booking {self.reference} by {self.user}"
+
+    @property
+    def cancel_deadline(self):
+        """The last moment a customer can cancel: CANCELLATION_CUTOFF_MINUTES before the show starts."""
+        return self.show.start_time - timedelta(minutes=settings.CANCELLATION_CUTOFF_MINUTES)
+
+    @property
+    def can_cancel(self):
+        return self.status == self.Status.CONFIRMED and timezone.now() < self.cancel_deadline
 
     def save(self, *args, **kwargs):
         if not self.reference:
@@ -378,6 +425,11 @@ class Payment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     paid_at = models.DateTimeField(null=True, blank=True)
+    # The seats are kept for the user only until this moment (the 2-minute hold they chose them with).
+    expires_at = models.DateTimeField(null=True, blank=True)
+    # Razorpay's refund ID (rfnd_...), set when the money was really sent back.
+    refund_id = models.CharField("refund ID", max_length=255, unique=True, null=True, blank=True)
+    refunded_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -392,6 +444,14 @@ class Payment(models.Model):
 
     def __str__(self):
         return f"Payment {self.pk} ({self.status}) - {self.amount} {self.currency.upper()}"
+
+    @property
+    def shown_transaction_id(self):
+        """The paid transaction ID, or for a failed order the ID of its last attempt (pay_...)."""
+        if self.transaction_id:
+            return self.transaction_id
+        attempts = list(self.attempts.all())
+        return attempts[-1].gateway_payment_id if attempts else ""
 
 
 class PaymentAttempt(models.Model):

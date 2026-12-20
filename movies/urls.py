@@ -25,5 +25,7 @@ urlpatterns = [
     path("payments/<int:payment_id>/retry/", payment_views.payment_retry, name="payment_retry"),
     path("bookings/", views.booking_history, name="booking_history"),
     path("bookings/<str:reference>/ticket/", views.download_ticket, name="download_ticket"),
+    path("bookings/<str:reference>/cancel/", views.cancel_my_booking, name="cancel_my_booking"),
     path("tickets/verify/<str:token>/", views.verify_ticket, name="verify_ticket"),
+    path("tickets/verify/<str:token>/enter/", views.check_in_ticket, name="check_in_ticket"),
 ]

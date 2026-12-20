@@ -1,7 +1,9 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.staticfiles import finders
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import Exists, OuterRef
 from django.http import HttpResponse, JsonResponse
@@ -12,8 +14,9 @@ from django.views.decorators.http import require_POST
 
 from . import razorpay_gateway as gateway
 from .forms import CheckoutForm, MovieFilterForm, ReportForm, ReviewForm, SeatForm, SignupForm
+from .booking import recover_pending_emails
 from .models import Booking, Movie, MovieView, Payment, Review, ReviewReport, Show
-from .payments import end_payment, start_payment
+from .payments import cancel_booking, end_payment, start_payment
 from .reviews import has_watched, watched_bookings
 from .seats import MAX_SEATS, SEAT_ROWS, BookingError, current_hold, hold_seats, release_seats, seat_states
 from .services import (
@@ -71,7 +74,7 @@ def movie_detail(request, pk):
         matching_shows({})
         .filter(movie=movie)
         .select_related("screen__theater__city")
-        .order_by("start_time")[:30]
+        .order_by("start_time")  # every upcoming show, not just the first 30
     )
     reviews = (
         Review.objects.filter(movie=movie, is_hidden=False)
@@ -221,6 +224,7 @@ def release_hold(request, show_id):
 
 @login_required
 def booking_history(request):
+    recover_pending_emails()  # re-queues ticket emails that were lost while the queue was down
     bookings = (
         Booking.objects.filter(user=request.user)
         .select_related("show__movie", "show__screen__theater__city")
@@ -229,6 +233,35 @@ def booking_history(request):
     )
     page = Paginator(bookings, 10).get_page(request.GET.get("page"))
     return render(request, "movies/booking_history.html", {"page": page})
+
+
+@require_POST
+@login_required
+def cancel_my_booking(request, reference):
+    """A customer cancels their own booking, until CANCELLATION_CUTOFF_MINUTES before the show.
+
+    The cutoff is checked here on the server, not only by hiding the button. The money goes back
+    through Razorpay; if Razorpay fails, nothing is cancelled and the customer can try again.
+    """
+    booking = get_object_or_404(Booking.objects.select_related("show"), reference=reference, user=request.user)
+    if booking.status != Booking.Status.CONFIRMED:
+        messages.error(request, "This booking is already cancelled.")
+    elif not booking.can_cancel:
+        messages.error(
+            request,
+            f"Too late to cancel: bookings can be cancelled up to {settings.CANCELLATION_CUTOFF_MINUTES} minutes before the show starts.",
+        )
+    else:
+        try:
+            _, refund_id = cancel_booking(booking.pk, gateway.refund_payment)
+        except (gateway.GatewayError, gateway.PaymentConfigError):
+            messages.error(request, "The refund could not be made right now, so your booking was NOT cancelled. Please try again in a moment.")
+        else:
+            messages.success(
+                request,
+                f"Booking {booking.reference} cancelled." + (" Your refund was sent to your original payment method." if refund_id else ""),
+            )
+    return redirect(request.POST.get("next") if request.POST.get("next") in ("/profile/", "/bookings/") else "booking_history")
 
 
 @login_required
@@ -259,6 +292,23 @@ def verify_ticket(request, token):
     return render(
         request, "movies/verify.html", {"booking": booking, "valid": valid}, status=200 if booking else 404
     )
+
+
+@require_POST
+@login_required
+def check_in_ticket(request, token):
+    """Theater staff scan the QR code, then press "Mark as entered". A ticket can be used only once."""
+    if not request.user.has_perm("movies.change_booking"):
+        raise PermissionDenied
+    booking = get_object_or_404(Booking, verification_token=token)
+    if booking.status != Booking.Status.CONFIRMED:
+        messages.error(request, "This booking is cancelled, so it cannot be used.")
+    elif Booking.objects.filter(pk=booking.pk, checked_in_at__isnull=True).update(checked_in_at=timezone.now()):
+        # The UPDATE only matches an unused ticket, so two scanners at once cannot both succeed.
+        messages.success(request, "Entry recorded. Welcome!")
+    else:
+        messages.error(request, "This ticket was already used.")
+    return redirect("verify_ticket", token=token)
 
 
 def about(request):

@@ -20,6 +20,10 @@ class RangeForm(forms.Form):
     start = forms.DateField(label="From", widget=DateInput)
     end = forms.DateField(label="To", widget=DateInput)
     period = forms.ChoiceField(label="Group by", choices=analytics.PERIODS)
+    data = forms.ChoiceField(
+        label="Data", required=False,
+        choices=[("all", "All bookings (includes generated test data)"), ("real", "Real bookings only")],
+    )
 
     def clean(self):
         data = super().clean()
@@ -36,7 +40,7 @@ class RangeForm(forms.Form):
 
 def range_form(request):
     today = timezone.localdate()
-    initial = {"start": today - timedelta(days=29), "end": today, "period": "day"}
+    initial = {"start": today - timedelta(days=29), "end": today, "period": "day", "data": "all"}
     data = {name: request.GET.get(name) or value for name, value in initial.items()}
     return RangeForm(data)
 
@@ -55,18 +59,19 @@ def dashboard(request):
     ]}
     if form.is_valid():
         start, end, period = (form.cleaned_data[k] for k in ("start", "end", "period"))
-        context.update(
-            now=timezone.now(),
-            current=analytics.current_revenue(),
-            summary=analytics.summary(start, end),
-            trend=analytics.with_bars(analytics.trend(start, end, period), "revenue"),
-            cancellations=analytics.cancellation_trend(start, end, period),
-            movies=analytics.with_bars(analytics.top_movies(start, end), "bookings"),
-            theaters=analytics.with_bars(analytics.top_theaters(start, end), "revenue"),
-            occupancy=analytics.occupancy(start, end),
-            hours=analytics.with_bars(analytics.peak_hours(start, end), "bookings"),
-            growth=analytics.user_growth(start, end, period),
-        )
+        with analytics.data_scope(form.cleaned_data["data"] == "real"):
+            context.update(
+                now=timezone.now(),
+                current=analytics.current_revenue(),
+                summary=analytics.summary(start, end),
+                trend=analytics.with_bars(analytics.trend(start, end, period), "revenue"),
+                cancellations=analytics.cancellation_trend(start, end, period),
+                movies=analytics.with_bars(analytics.top_movies(start, end), "bookings"),
+                theaters=analytics.with_bars(analytics.top_theaters(start, end), "revenue"),
+                occupancy=analytics.occupancy(start, end),
+                hours=analytics.with_bars(analytics.peak_hours(start, end), "bookings"),
+                growth=analytics.user_growth(start, end, period),
+            )
     # The page asks for just the numbers every 15 seconds.
     partial = request.headers.get("x-requested-with") == "fetch"
     template = "movies/partials/dashboard.html" if partial else "movies/dashboard.html"
@@ -85,10 +90,18 @@ def booking_rows(start, end, period):
         "Booking ID", "Booked at", "Status", "User", "Movie", "Theater", "Show time",
         "Seats", "Amount", "Cancelled at", "Refund",
     ]
-    rows = Booking.objects.filter(**analytics.between("created_at", start, end)).order_by("created_at", "pk")
-    # iterator() reads the rows in chunks instead of loading all of them at once.
-    for row in rows.values_list(*fields).iterator(chunk_size=2000):
-        yield [timezone.localtime(v).strftime("%Y-%m-%d %H:%M") if hasattr(v, "tzinfo") else v for v in row]
+    rows = analytics.scoped(Booking.objects.filter(**analytics.between("created_at", start, end)))
+    # Keyset paging: each query asks for "the next 2000 rows after the last id". It never needs a
+    # database cursor, so memory stays small even when the database connection pool (Neon, pgbouncer)
+    # would buffer a whole streamed result.
+    last_id = 0
+    while True:
+        chunk = list(rows.filter(pk__gt=last_id).order_by("pk").values_list("pk", *fields)[:2000])
+        if not chunk:
+            break
+        last_id = chunk[-1][0]
+        for row in chunk:
+            yield [timezone.localtime(v).strftime("%Y-%m-%d %H:%M") if hasattr(v, "tzinfo") else v for v in row[1:]]
 
 
 def table(header, keys, rows):
@@ -141,9 +154,15 @@ def export_csv(request):
     if report is None or not form.is_valid():
         return HttpResponseBadRequest("Unknown report or invalid dates.")
     start, end, period = (form.cleaned_data[k] for k in ("start", "end", "period"))
+    real = form.cleaned_data["data"] == "real"
     writer = csv.writer(Echo())
-    lines = (writer.writerow([safe_cell(v) for v in row]) for row in report(start, end, period))
-    response = StreamingHttpResponse(lines, content_type="text/csv; charset=utf-8")
+
+    def lines():
+        with analytics.data_scope(real):
+            for row in report(start, end, period):
+                yield writer.writerow([safe_cell(v) for v in row])
+
+    response = StreamingHttpResponse(lines(), content_type="text/csv; charset=utf-8")
     name = request.GET.get("report", "bookings")
     response["Content-Disposition"] = f'attachment; filename="{name}-{start}-to-{end}.csv"'
     return response

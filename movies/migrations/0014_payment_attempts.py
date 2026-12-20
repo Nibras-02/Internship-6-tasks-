@@ -5,6 +5,19 @@ from django.conf import settings
 from django.db import migrations, models
 
 
+def close_duplicate_pending_payments(apps, schema_editor):
+    """Before the database allows only one pending payment per user and show: close the older duplicates."""
+    Payment = apps.get_model("movies", "Payment")
+    seen = set()
+    for payment in Payment.objects.filter(status="created").order_by("-created_at", "-pk"):
+        key = (payment.user_id, payment.show_id)
+        if key in seen:
+            payment.status = "cancelled"
+            payment.failure_reason = "Closed: a newer pending payment exists for the same seats."
+            payment.save(update_fields=["status", "failure_reason"])
+        seen.add(key)
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -27,6 +40,7 @@ class Migration(migrations.Migration):
                 'ordering': ['created_at', 'pk'],
             },
         ),
+        migrations.RunPython(close_duplicate_pending_payments, migrations.RunPython.noop),
         migrations.AddConstraint(
             model_name='payment',
             constraint=models.UniqueConstraint(condition=models.Q(('status', 'created')), fields=('user', 'show'), name='one_pending_payment_per_user_show'),

@@ -37,13 +37,14 @@ class PaymentTests(TestCase):
         payment, _ = start_payment(user, self.show, user.email)
         return payment
 
-    def test_start_records_payment_and_stretches_hold(self, queue):
+    def test_start_records_payment_and_keeps_the_two_minute_hold(self, queue):
         payment = self.pay_start()
         self.assertEqual(payment.status, Payment.Status.CREATED)
         self.assertEqual(payment.seats, ["A1", "A2"])
         self.assertEqual(payment.amount, self.show.price * 2)
         hold = SeatHold.objects.filter(user=self.asha).first()
-        self.assertGreater(hold.expires_at, timezone.now() + timedelta(minutes=30))
+        self.assertLess(hold.expires_at, timezone.now() + timedelta(seconds=125))  # NOT stretched
+        self.assertEqual(payment.expires_at, hold.expires_at)
         self.assertFalse(Booking.objects.exists())  # no booking before payment
 
     def test_start_without_hold_is_refused(self, queue):
@@ -104,12 +105,11 @@ class PaymentTests(TestCase):
         self.assertEqual(payment.status, Payment.Status.CANCELLED)
         self.assertEqual(seat_states(self.ben, self.show)["reserved"], [])
 
-    def test_new_attempt_replaces_old_one_without_releasing_seats(self, queue):
+    def test_second_start_for_the_same_seats_reuses_the_pending_payment(self, queue):
         first = self.pay_start()
         second, replaced = start_payment(self.asha, self.show, "asha@example.com")
-        self.assertEqual([p.pk for p in replaced], [first.pk])
-        first.refresh_from_db()
-        self.assertEqual(first.status, Payment.Status.CANCELLED)
+        self.assertEqual((second.pk, replaced), (first.pk, []))
+        self.assertEqual(Payment.objects.count(), 1)
         self.assertEqual(SeatHold.objects.filter(user=self.asha).count(), 2)
 
     def test_late_cancel_does_not_undo_a_paid_payment(self, queue):

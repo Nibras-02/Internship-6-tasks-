@@ -7,6 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from movies import tmdb
+from movies.scheduling import ScreenSchedule
 from movies.models import YOUTUBE_ID, CastMember, Genre, Language, Movie, MovieCast, MoviePoster, Screen, Show
 
 LANGUAGES = {"ml": "Malayalam", "ta": "Tamil", "hi": "Hindi", "te": "Telugu", "en": "English"}
@@ -183,21 +184,24 @@ class Command(BaseCommand):
         screens = list(Screen.objects.all())
         today = timezone.localdate()
         new_shows = []
+        schedule = ScreenSchedule(timezone.now())
         for movie in Movie.objects.filter(tmdb_id__in=tmdb_ids):
             if movie.shows.filter(start_time__gt=timezone.now()).exists():
                 continue
             # Shows of a movie that is not out yet start on its release day, not before.
             first_day = max(today + timedelta(days=1), movie.release_date)
             for _ in range(random.randint(5, 9)):
-                start = datetime.combine(
-                    first_day + timedelta(days=random.randint(0, 20)),
-                    time(random.choice([9, 11, 13, 15, 18, 20, 22]), random.choice([0, 30])),
-                )
-                new_shows.append(Show(
-                    movie=movie,
-                    screen=random.choice(screens),
-                    start_time=timezone.make_aware(start),
-                    price=random.choice([120, 150, 180, 220, 250, 300]),
-                ))
+                for _attempt in range(20):  # look for a time when the screen is free
+                    start = timezone.make_aware(datetime.combine(
+                        first_day + timedelta(days=random.randint(0, 20)),
+                        time(random.choice([9, 11, 13, 15, 18, 20, 22]), random.choice([0, 30])),
+                    ))
+                    screen = random.choice(screens)
+                    if schedule.reserve(screen, start, movie):
+                        new_shows.append(Show(
+                            movie=movie, screen=screen, start_time=start,
+                            price=random.choice([120, 150, 180, 220, 250, 300]),
+                        ))
+                        break
         Show.objects.bulk_create(new_shows)
         return len(new_shows)

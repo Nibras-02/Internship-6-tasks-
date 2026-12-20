@@ -3,7 +3,7 @@
 {% block content %}
   <h2>My bookings</h2>
   <div class="table-wrap"><table>
-    <tr><th>Booking ID</th><th>Movie</th><th>Show</th><th>Seats</th><th>Status</th><th>Email</th><th>Transaction ID</th><th>Ticket</th></tr>
+    <tr><th>Booking ID</th><th>Movie</th><th>Show</th><th>Seats</th><th>Status</th><th>Email</th><th>Transaction ID</th><th>Ticket / cancel</th></tr>
     {% for booking in page %}
       <tr>
         <td>{{ booking.reference }}</td>
@@ -17,6 +17,12 @@
           {% if booking.status == "confirmed" and booking.seats.all %}
             <a href="{% url 'download_ticket' booking.reference %}">Download PDF</a>
           {% else %}-{% endif %}
+          {% if booking.can_cancel %}
+            <form method="post" action="{% url 'cancel_my_booking' booking.reference %}" onsubmit="return confirm('Cancel this booking and get a refund?');">
+              {% csrf_token %}<input type="hidden" name="next" value="/bookings/"><button type="submit" class="button ghost">Cancel booking</button>
+            </form>
+            <small>Until {{ booking.cancel_deadline|date:"d M, h:i A" }}</small>
+          {% endif %}
         </td>
       </tr>
     {% empty %}

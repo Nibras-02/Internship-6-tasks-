@@ -1,5 +1,5 @@
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.db.models import Count, Q
 
 from .booking import queue_ticket_email
@@ -112,21 +112,39 @@ class BookingAdmin(admin.ModelAdmin):
     search_fields = ["reference", "payment_reference", "user__username"]
     list_select_related = ["user", "show__movie", "show__screen__theater__city"]
     raw_id_fields = ["show"]
-    readonly_fields = ["reference", "amount", "cancelled_at", "refund_amount", "email_attempts", "email_sent_at", "email_error"]
+    readonly_fields = ["status", "reference", "amount", "cancelled_at", "refund_amount", "email_attempts", "email_sent_at", "email_error"]
     inlines = [BookedSeatInline]
     actions = ["resend_ticket", "cancel_and_refund"]
 
     def has_add_permission(self, request):
         return False  # bookings are made on the website, which checks the seats
 
-    @admin.action(permissions=["change"], description="Cancel and refund (test mode)")
+    @admin.action(permissions=["change"], description="Cancel and refund (Razorpay test mode)")
     def cancel_and_refund(self, request, queryset):
-        count = 0
-        for booking in queryset.filter(status=Booking.Status.CONFIRMED).select_related("show"):
-            booking.status = Booking.Status.CANCELLED
-            booking.save()  # frees the seats and records the refund
-            count += 1
-        self.message_user(request, f"Cancelled and refunded {count} booking(s).")
+        """Cancels the booking and sends the money back through Razorpay.
+
+        If Razorpay refuses or cannot be reached, that booking is NOT cancelled, so a refund is
+        never written in our database unless the money really went back.
+        """
+        from . import razorpay_gateway as gateway
+        from .payments import cancel_booking
+
+        done = refunded = 0
+        for booking_id in list(queryset.filter(status=Booking.Status.CONFIRMED).values_list("pk", flat=True)):
+            try:
+                booking, refund_id = cancel_booking(booking_id, gateway.refund_payment)
+            except (gateway.GatewayError, gateway.PaymentConfigError) as error:
+                self.message_user(request, f"Booking {booking_id} was NOT cancelled: {error}", level=messages.ERROR)
+                continue
+            done += 1
+            refunded += bool(refund_id)
+            if refund_id:
+                self.message_user(request, f"Booking {booking.reference}: Razorpay refund {refund_id}.")
+        self.message_user(
+            request,
+            f"Cancelled {done} booking(s). {refunded} refunded through Razorpay; "
+            f"{done - refunded} had no Razorpay payment, so only the database was updated.",
+        )
 
     @admin.action(permissions=["change"], description="Resend ticket email")
     def resend_ticket(self, request, queryset):
@@ -231,12 +249,19 @@ class PaymentAttemptInline(admin.TabularInline):
 class PaymentAdmin(admin.ModelAdmin):
     """A read-only record of every payment attempt. Money history must not be edited by hand."""
 
-    list_display = ["pk", "user", "show", "amount", "currency", "status", "transaction_id", "created_at"]
+    list_display = ["pk", "user", "show", "amount", "currency", "status", "shown_transaction_id", "refund_id", "created_at"]
     list_filter = ["status", "currency"]
     search_fields = ["order_id", "transaction_id", "user__username", "email"]
     list_select_related = ["user", "show__screen__theater__city", "show__movie"]
     show_full_result_count = False
     inlines = [PaymentAttemptInline]
+
+    @admin.display(description="Transaction ID")
+    def shown_transaction_id(self, payment):
+        return payment.shown_transaction_id or "-"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related("attempts")
 
     def has_add_permission(self, request):
         return False

@@ -16,7 +16,7 @@
         <td>{% include "movies/partials/payment_status.html" %}
           {% if payment.failure_reason and payment.status != "paid" %}<br><small>{{ payment.failure_reason }}</small>{% endif %}</td>
         <td><small>{{ payment.order_id|default:"-" }}</small></td>
-        <td><small>{{ payment.transaction_id|default:"-" }}</small></td>
+        <td><small>{{ payment.shown_transaction_id|default:"-" }}</small></td>
         <td>{% if payment.booking %}{{ payment.booking.reference }}{% else %}-{% endif %}</td>
         <td>
           {% if payment.status == "created" %}
@@ -54,7 +54,13 @@
         <td>{{ booking.amount|floatformat:2 }}</td>
         <td>{{ booking.get_status_display }}</td>
         <td><small>{{ booking.payment_reference|default:"-" }}</small></td>
-        <td>{% if booking.status == "confirmed" and booking.seats.all %}<a href="{% url 'download_ticket' booking.reference %}">Download PDF</a>{% else %}-{% endif %}</td>
+        <td>{% if booking.status == "confirmed" and booking.seats.all %}<a href="{% url 'download_ticket' booking.reference %}">Download PDF</a>{% else %}-{% endif %}
+          {% if booking.can_cancel %}
+            <form method="post" action="{% url 'cancel_my_booking' booking.reference %}" onsubmit="return confirm('Cancel this booking and get a refund?');">
+              {% csrf_token %}<input type="hidden" name="next" value="/profile/"><button type="submit" class="button ghost">Cancel booking</button>
+            </form>
+            <small>Until {{ booking.cancel_deadline|date:"d M, h:i A" }}</small>
+          {% endif %}</td>
       </tr>
     {% empty %}
       <tr><td colspan="8">No bookings yet.</td></tr>

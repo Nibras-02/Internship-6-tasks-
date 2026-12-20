@@ -91,11 +91,14 @@ RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "").strip()  # SECRE
 RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip()  # you choose it
 PAYMENT_CURRENCY = "inr"
 
-# If nobody has paid after this long, the payment is treated as abandoned and its seats go free.
-PAYMENT_WINDOW_SECONDS = 30 * 60
-# While the user pays, their seats are held a few minutes longer than that window,
-# so a payment finished in the last second still finds its seats.
-PAYMENT_HOLD_SECONDS = 35 * 60
+# The seats are held for SEAT_HOLD_SECONDS (2 minutes) from the moment they are chosen, and paying
+# does NOT extend that. A payment must be finished before its hold ends; at least this many seconds
+# must be left when the user presses Pay, otherwise the window could not be completed.
+PAYMENT_MIN_SECONDS = 20
+
+# A customer can cancel a booking (and get the money back) until this many minutes before the show starts.
+# It is printed on every ticket and email. Admins can cancel at any time.
+CANCELLATION_CUTOFF_MINUTES = 30
 
 # Online: PostgreSQL from DATABASE_URL. On your laptop: a SQLite file.
 DATABASE_URL = os.environ.get("DATABASE_URL", "")

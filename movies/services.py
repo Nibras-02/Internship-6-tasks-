@@ -121,7 +121,9 @@ def recommend_movies(user, limit=4):
         for row in Movie.objects.filter(pk__in=ids).order_by().values("language_id").annotate(n=Count("id")):
             language_score[row["language_id"]] = language_score.get(row["language_id"], 0) + weight * row["n"]
 
-    candidates = Movie.objects.filter(is_active=True).exclude(pk__in=booked_ids)
+    # Never suggest a movie the user already booked (all of their bookings, not just the recent ones).
+    all_booked = Booking.objects.filter(user=user, status=Booking.Status.CONFIRMED).values("show__movie_id")
+    candidates = Movie.objects.filter(is_active=True).exclude(pk__in=all_booked)
 
     if not genre_score and not language_score:
         # New user with no history: show popular movies instead.

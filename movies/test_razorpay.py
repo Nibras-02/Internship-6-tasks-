@@ -389,12 +389,12 @@ class RazorpayFlowTests(TestCase):
         self.assertContains(response, "Only a failed")
         self.assertEqual(self.client.get(reverse("payment_retry", args=[payment.pk])).status_code, 405)
 
-    def test_new_attempt_cancels_the_older_one_without_releasing_seats(self):
+    def test_pressing_pay_twice_reuses_the_same_payment_and_order(self):
         first = self.pay()
         second = self.pay(seats=("A1", "A2"))
-        first.refresh_from_db()
-        self.assertEqual(first.status, Payment.Status.CANCELLED)
-        self.assertEqual(second.status, Payment.Status.CREATED)
+        self.assertEqual(first.pk, second.pk)
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertEqual(len(self.fake.orders), 1)  # one reservation, one Razorpay order
         self.assertEqual(self.held(self.asha), {"A1", "A2"})
 
     # 5. hold and payment together
@@ -492,7 +492,8 @@ class RazorpayFlowTests(TestCase):
 
     # 8. abandoned payments
     def age(self, payment, minutes=60):
-        Payment.objects.filter(pk=payment.pk).update(created_at=timezone.now() - timedelta(minutes=minutes))
+        """Pretend the payment's 2-minute hold ended `minutes` minutes ago."""
+        Payment.objects.filter(pk=payment.pk).update(expires_at=timezone.now() - timedelta(minutes=minutes))
 
     def test_abandoned_payment_is_closed_when_the_profile_opens(self):
         payment = self.pay()
@@ -536,7 +537,7 @@ class RazorpayFlowTests(TestCase):
 
     def test_recent_waiting_payment_is_left_alone(self):
         payment = self.pay()
-        self.age(payment, minutes=5)
+        self.age(payment, minutes=0.5)  # 30 seconds past the hold: inside the one-minute grace
         self.client.get(reverse("profile"))
         payment.refresh_from_db()
         self.assertEqual(payment.status, Payment.Status.CREATED)

@@ -9,7 +9,8 @@
     <p><small>Test mode, no real money: choose <strong>Card</strong>, number <code>4718 6091 0820 4366</code>,
       any future expiry, any CVV. On the OTP page use 4 to 10 digits to succeed, or fewer than 4 to fail.
       Please do not scan the UPI QR code with a real UPI app.</small></p>
-    <p id="pay-note" role="status">Razorpay's payment window opens now. Your seats stay held while you pay.</p>
+    <p>Seats are held for <strong id="hold-left">{{ seconds_left }}</strong> more seconds. Please finish paying before the hold ends, or the seats are released.</p>
+    <p id="pay-note" role="status">Razorpay's payment window opens now.</p>
     <p><button type="button" id="pay-button" class="button big">Pay &#8377;{{ payment.amount|floatformat:0 }} with Razorpay</button></p>
     <form method="post" action="{% url 'payment_cancel' payment.pk %}">
       {% csrf_token %}
@@ -30,6 +31,15 @@
   <script>
     (function () {
       var note = document.getElementById("pay-note");
+      var left = {{ seconds_left }}, holdLabel = document.getElementById("hold-left");
+      var timer = setInterval(function () {
+        left -= 1;
+        holdLabel.textContent = Math.max(left, 0);
+        if (left <= 0) {
+          clearInterval(timer);
+          note.textContent = "The 2-minute hold ended and the seats were released. Choose your seats again.";
+        }
+      }, 1000);
       var options = JSON.parse(document.getElementById("checkout-options").textContent);
       // Called by Razorpay's window after a successful payment.
       options.handler = function (response) {
@@ -40,11 +50,11 @@
         document.getElementById("verify-form").submit();
       };
       // Tell OUR server to look at this payment. It asks Razorpay itself before it changes anything.
-      function askServer(reason) {
+      function askServer(reason, paymentId) {
         var token = document.querySelector("#verify-form [name=csrfmiddlewaretoken]").value;
         return fetch("{% url 'payment_failed' payment.pk %}", {
           method: "POST", credentials: "same-origin", headers: { "X-CSRFToken": token },
-          body: new URLSearchParams(reason ? { reason: reason } : {})
+          body: new URLSearchParams(Object.assign(reason ? { reason: reason } : {}, paymentId ? { payment_id: paymentId } : {}))
         }).then(function (r) { return r.json(); }).then(function (data) {
           if (data.status === "failed") {
             note.textContent = (reason ? "Payment failed: " + reason + ". " : "The payment failed. ") +
@@ -69,8 +79,9 @@
       // textContent (not innerHTML) so nothing from Razorpay can inject HTML into the page.
       rzp.on("payment.failed", function (response) {
         var reason = response.error.description;
+        var failedId = response.error.metadata && response.error.metadata.payment_id;  // the pay_... ID of this attempt
         note.textContent = "Payment failed: " + reason + ". Checking with the server...";
-        askServer(reason).catch(function () { note.textContent = "Payment failed: " + reason + ". You can try again."; });
+        askServer(reason, failedId).catch(function () { note.textContent = "Payment failed: " + reason + ". You can try again."; });
       });
       document.getElementById("pay-button").addEventListener("click", function () { rzp.open(); });
       rzp.open();

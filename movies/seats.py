@@ -13,7 +13,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import SeatHold, Show
+from .models import Payment, SeatHold, Show
 
 # Every screen has rows A-E with 8 seats each.
 SEAT_ROWS = [[f"{row}{number}" for number in range(1, 9)] for row in "ABCDE"]
@@ -49,6 +49,22 @@ def check_free(user, show, seats):
         )
 
 
+def cancel_waiting_payments(user, show, keep_seats=None, reason="Your seat selection changed."):
+    """Close this user's unpaid payment for the show when its seats are changed or released.
+
+    Call inside a transaction BEFORE lock_show: Payment rows are always locked before the Show row.
+    This is what makes a second browser tab safe: choosing other seats there cannot leave a
+    payment in the first tab that is still waiting for seats the user no longer holds.
+    """
+    waiting = list(Payment.objects.select_for_update().filter(user=user, show=show, status=Payment.Status.CREATED))
+    for payment in waiting:
+        if keep_seats is not None and set(payment.seats) == set(keep_seats):
+            continue
+        payment.status = Payment.Status.CANCELLED
+        payment.failure_reason = reason
+        payment.save(update_fields=["status", "failure_reason", "updated_at"])
+
+
 def hold_seats(user, show, seat_labels):
     """Hold exactly these seats. Also used to change a hold before paying.
 
@@ -59,6 +75,7 @@ def hold_seats(user, show, seat_labels):
     check_request(show, seats)
     try:
         with transaction.atomic():
+            cancel_waiting_payments(user, show, keep_seats=seats)
             lock_show(show)
             check_free(user, show, seats)
             mine = SeatHold.objects.filter(show=show, user=user)
@@ -78,6 +95,7 @@ def hold_seats(user, show, seat_labels):
 
 def release_seats(user, show):
     with transaction.atomic():
+        cancel_waiting_payments(user, show, reason="Seats released by the user.")
         lock_show(show)
         SeatHold.objects.filter(show=show, user=user).delete()
 

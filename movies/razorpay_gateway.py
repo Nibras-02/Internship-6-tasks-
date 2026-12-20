@@ -14,16 +14,18 @@ ONLY here, on the server. The browser never sees them.
 import hashlib
 import hmac
 import logging
+import re
 from datetime import timedelta
 from decimal import Decimal
 
 import razorpay
 import requests
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 
 from .models import Payment
-from .payments import confirm_payment, end_payment, record_attempt
+from .payments import confirm_payment, end_payment, payment_deadline, record_attempt, seconds_left
 
 logger = logging.getLogger(__name__)
 
@@ -62,22 +64,32 @@ def to_minor_units(amount):
 
 
 def create_order(payment):
-    """Ask Razorpay for an order for this Payment and save its ID. Returns the order ID."""
-    client = api()
-    try:
-        order = client.order.create(
-            {
-                "amount": to_minor_units(payment.amount),
-                "currency": payment.currency.upper(),
-                "receipt": f"payment-{payment.pk}",  # our own reference, up to 40 characters
-                "notes": {"payment_id": str(payment.pk)},
-            },
-            timeout=TIMEOUT,
-        )
-    except API_ERRORS as error:
-        logger.exception("Razorpay refused to create an order for payment %s", payment.pk)
-        raise GatewayError("Razorpay could not start the payment. Please try again.") from error
-    Payment.objects.filter(pk=payment.pk).update(order_id=order["id"])
+    """Ask Razorpay for an order for this Payment and save its ID. Returns the order ID.
+
+    A Payment gets only one order. start_payment hands the same pending Payment to two quick
+    clicks, so the row is locked here: the first request creates the order, the others wait for
+    the lock, then find the order ID already saved and reuse it.
+    """
+    with transaction.atomic():
+        locked = Payment.objects.select_for_update().get(pk=payment.pk)
+        if locked.order_id:
+            payment.order_id = locked.order_id
+            return locked.order_id
+        client = api()
+        try:
+            order = client.order.create(
+                {
+                    "amount": to_minor_units(payment.amount),
+                    "currency": payment.currency.upper(),
+                    "receipt": f"payment-{payment.pk}",  # our own reference, up to 40 characters
+                    "notes": {"payment_id": str(payment.pk)},
+                },
+                timeout=TIMEOUT,
+            )
+        except API_ERRORS as error:
+            logger.exception("Razorpay refused to create an order for payment %s", payment.pk)
+            raise GatewayError("Razorpay could not start the payment. Please try again.") from error
+        Payment.objects.filter(pk=payment.pk).update(order_id=order["id"])
     payment.order_id = order["id"]
     return order["id"]
 
@@ -93,7 +105,7 @@ def checkout_options(payment):
         "name": settings.SITE_NAME,
         "description": f"{show.movie.title}: seats {', '.join(payment.seats)}",
         "prefill": {"email": payment.email},
-        "timeout": settings.PAYMENT_WINDOW_SECONDS,
+        "timeout": max(1, seconds_left(payment)),  # the window closes when the 2-minute seat hold ends
         "theme": {"color": "#4a2f85"},
     }
 
@@ -160,20 +172,62 @@ def settle_payment(payment, razorpay_payment_id):
     return confirm_payment(payment.pk, razorpay_payment_id, refund=refund_payment)
 
 
-def refund_payment(payment):
-    """Give the money back. Used by confirm_payment only if the seats were lost."""
+def refund_payment(payment, reason="Seats were no longer available"):
+    """Give the money back through Razorpay (test mode). Returns Razorpay's refund ID (rfnd_...).
+
+    Used when seats were lost after paying, and when an admin cancels a booking.
+    If a refund for the full amount already exists (a retry after a lost answer), its ID is returned.
+    """
+    client = api()
     try:
-        api().payment.refund(
+        refund = client.payment.refund(
             payment.transaction_id,
             {
                 "amount": to_minor_units(payment.amount),
-                "notes": {"reason": "Seats were no longer available", "payment_id": str(payment.pk)},
+                "notes": {"reason": reason[:200], "payment_id": str(payment.pk)},
             },
             timeout=TIMEOUT,
         )
+        return refund.get("id")
+    except razorpay.errors.BadRequestError as error:
+        if "refund" in str(error).lower() and "fully" in str(error).lower():
+            try:
+                for item in client.payment.fetch_multiple_refund(payment.transaction_id, {}, timeout=TIMEOUT).get("items", []):
+                    if item.get("id"):
+                        return item["id"]
+            except API_ERRORS:
+                pass
+        logger.exception("Refund failed for payment %s", payment.pk)
+        raise GatewayError("Razorpay refused the refund.") from error
     except API_ERRORS as error:
         logger.exception("Refund failed for payment %s", payment.pk)
         raise GatewayError("The refund failed.") from error
+
+
+PAY_ID = re.compile(r"pay_[A-Za-z0-9]{6,40}")
+
+
+def record_reported_attempt(payment, razorpay_payment_id, reason):
+    """Save the transaction ID the browser reported for a failed attempt, after Razorpay confirms it.
+
+    Razorpay's window gives the browser the failed attempt's pay_... ID. The browser is not trusted:
+    we fetch that payment from Razorpay and keep it only if it belongs to THIS order. A payment that
+    turns out to be paid is booked, never recorded as a failure.
+    """
+    if not razorpay_payment_id or not PAY_ID.fullmatch(razorpay_payment_id) or not payment.order_id:
+        return
+    client = api()
+    try:
+        data = client.payment.fetch(razorpay_payment_id, timeout=TIMEOUT)
+    except API_ERRORS:
+        logger.warning("Could not check the reported attempt %s", razorpay_payment_id)
+        return
+    if data.get("order_id") != payment.order_id:
+        return
+    if data.get("status") in ("authorized", "captured"):
+        settle_payment(payment, razorpay_payment_id)
+        return
+    record_attempt(payment, razorpay_payment_id, "failed", data.get("error_description") or reason)
 
 
 def sync_payment(payment):
@@ -195,9 +249,10 @@ def sync_payment(payment):
             settle_payment(payment, item["id"])
             break
     else:
+        # Keep the ID of every attempt Razorpay knows about, even one still shown as "created".
+        for item in items:
+            record_attempt(payment, item.get("id"), item.get("status") or "unknown", item.get("error_description") or "")
         failed = [item for item in items if item.get("status") == "failed"]
-        for item in failed:
-            record_attempt(payment, item.get("id"), "failed", item.get("error_description") or "")
         if failed:  # attempts were made and none succeeded
             reason = failed[-1].get("error_description") or "The payment failed."
             end_payment(payment.pk, Payment.Status.FAILED, reason)
@@ -212,7 +267,8 @@ def refresh_waiting_payments(user):
     nobody can be paying any more -> expired, seats freed. This covers a missed webhook, a
     failure the browser did not report, and people who simply closed the tab.
     """
-    cutoff = timezone.now() - timedelta(seconds=settings.PAYMENT_WINDOW_SECONDS + 60)
+    # A minute of grace after the hold ends, so a payment finished in the last second is still found.
+    cutoff = timezone.now() - timedelta(seconds=60)
     for payment in Payment.objects.filter(user=user, status=Payment.Status.CREATED)[:5]:
         try:
             payment = sync_payment(payment)
@@ -220,8 +276,25 @@ def refresh_waiting_payments(user):
             pass
         except GatewayError:
             continue  # cannot be sure: try again next time the page is opened
-        if payment.status == Payment.Status.CREATED and payment.created_at < cutoff:
+        if payment.status == Payment.Status.CREATED and payment_deadline(payment) < cutoff:
             end_payment(payment.pk, Payment.Status.EXPIRED, "The payment window ended without a payment.")
+
+
+def refresh_all_waiting_payments(limit=200):
+    """The same check for every user (used by `manage.py reconcile_payments`). Returns how many were looked at."""
+    checked = 0
+    cutoff = timezone.now() - timedelta(seconds=60)
+    for payment in Payment.objects.filter(status=Payment.Status.CREATED).order_by("created_at")[:limit]:
+        checked += 1
+        try:
+            payment = sync_payment(payment)
+        except PaymentConfigError:
+            break
+        except GatewayError:
+            continue
+        if payment.status == Payment.Status.CREATED and payment_deadline(payment) < cutoff:
+            end_payment(payment.pk, Payment.Status.EXPIRED, "The payment window ended without a payment.")
+    return checked
 
 
 def handle_event(event):
