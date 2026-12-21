@@ -152,7 +152,7 @@ Sample shows are in the next 30 days; `python manage.py seed_data --reset` recre
   Booked movies are left out. Users with no history see popular movies.
 
 ## Current limits
-- Payment is simulated (reference starts with TEST-) until Task 4.
+- Payment is made with Razorpay in test mode (see README_TASK4.md). The reference stored on a booking is the Razorpay transaction ID (pay_...); TEST- references only appear in older tests.
 - Every screen has the same 40-seat layout.
 - SQLite on a laptop; PostgreSQL on the live site.
 - Title search uses `icontains`, which a normal index does not speed up.

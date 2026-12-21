@@ -20,6 +20,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from .booking import create_booking, recover_pending_emails
+from . import analytics
 from .models import (
     BULK_PREFIX, Booking, City, Genre, Language, Movie, Payment, Screen, SeatHold, Show, Theater,
 )
@@ -491,6 +492,24 @@ class SmallFixTests(TestCase):
         real = self.dashboard("real").context["summary"]
         self.assertEqual((real["bookings"], real["revenue"]), (2, 200))
         self.assertEqual(self.dashboard("real").context["movies"][0]["bookings"], 2)
+
+    def test_real_only_occupancy_does_not_count_generated_shows(self):
+        """Generated shows must not add seats to 'offered', or real occupancy looks artificially low."""
+        today = timezone.localdate()
+        show = self.show  # a real show today, with one real booking
+        Show.objects.filter(pk=show.pk).update(start_time=timezone.now() + timedelta(hours=2))
+        Booking.objects.create(user=self.user, show=show, seat_count=4, amount=100, payment_reference="pay_real")
+        generated = Show.objects.create(
+            movie=show.movie, screen=show.screen, start_time=timezone.now() + timedelta(hours=10), price=100
+        )
+        Booking.objects.create(user=self.user, show=generated, seat_count=1, amount=100, payment_reference=BULK_PREFIX + "1")
+        with analytics.data_scope(False):
+            everything = analytics.occupancy(today, today + timedelta(days=1))[0]
+        with analytics.data_scope(True):
+            real = analytics.occupancy(today, today + timedelta(days=1))[0]
+        self.assertEqual(everything["seats"], 80)  # two shows
+        self.assertEqual((real["shows"], real["seats"], real["sold"]), (1, 40, 4))
+        self.assertEqual(real["percent"], 10.0)
 
     def test_csv_export_streams_every_row_in_chunks(self):
         self.make_bulk(2105, "pay_")  # more than one 2000-row chunk

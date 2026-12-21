@@ -132,8 +132,12 @@ def occupancy(start, end):
     would count a show once for every booking it has.
     """
     key = "screen__theater_id"
+    offered = Show.objects.filter(**between("start_time", start, end))
+    if _real_only.get():
+        # Generated shows only ever hold generated bookings, so "real only" must not count their seats as offered.
+        offered = offered.exclude(bookings__payment_reference__startswith=BULK_PREFIX)
     shows = (
-        Show.objects.filter(**between("start_time", start, end))
+        offered
         .values(key, "screen__theater__name", "screen__theater__city__name")
         .annotate(shows=Count("id"))
         .order_by()
